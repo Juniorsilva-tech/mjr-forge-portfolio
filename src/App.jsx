@@ -190,12 +190,20 @@ function Opening({ progress, motionOn }) {
   const left = useTransform(progress, [0, B0 * 0.9], ['0vw', '-40vw'])
   const right = useTransform(progress, [0, B0 * 0.9], ['0vw', '40vw'])
   const scale = useTransform(progress, [0, B0 * 0.9], [1, 1.5])
-  const opacity = useTransform(progress, [0, B0 * 0.55, B0 * 0.9], [1, 0.9, 0])
+  // Função em vez de faixa: evita a aceleração por ScrollTimeline do Framer Motion,
+  // que deixava o nome "fantasma" por cima dos capítulos em alguns navegadores.
+  const fadeEnd = B0 * 0.9
+  const opacity = useTransform(progress, (v) => {
+    if (v <= B0 * 0.55) return 1 - (v / (B0 * 0.55)) * 0.1
+    if (v >= fadeEnd) return 0
+    return 0.9 * (1 - (v - B0 * 0.55) / (fadeEnd - B0 * 0.55))
+  })
+  const visibility = useTransform(progress, (v) => (v >= fadeEnd ? 'hidden' : 'visible'))
   const cueOpacity = useTransform(progress, [0, 0.03], [1, 0])
 
   return (
     <motion.div
-      style={{ opacity }}
+      style={{ opacity, visibility }}
       className="pointer-events-none absolute inset-0 flex flex-col justify-end px-5 pb-24 lg:px-10 lg:pb-24"
     >
       <p className="text-[11px] uppercase tracking-[0.34em] text-paper2">Uma experiência imersiva</p>
@@ -260,10 +268,12 @@ function ChapterOverlay({ chapter, progress, motionOn }) {
 function Finale({ progress }) {
   const opacity = useTransform(progress, [0.88, 0.96], [0, 1])
   const y = useTransform(progress, [0.88, 0.96], [40, 0])
+  // Escondido de verdade antes de aparecer, para o botão invisível não roubar cliques.
+  const visibility = useTransform(progress, (v) => (v > 0.88 ? 'visible' : 'hidden'))
 
   return (
     <motion.div
-      style={{ opacity, y }}
+      style={{ opacity, y, visibility }}
       className="absolute inset-x-0 bottom-24 flex justify-center px-5 text-center lg:bottom-20"
     >
       <div>
