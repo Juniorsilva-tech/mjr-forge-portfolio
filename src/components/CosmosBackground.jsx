@@ -30,8 +30,8 @@ export default function CosmosBackground({ tier, animate }) {
             document.documentElement.dataset.background = instance.mode
             setReady(true)
           })
-          .catch(() => {
-            document.documentElement.dataset.background = 'css'
+          .catch(error => {
+            document.documentElement.dataset.background = `css (${String(error?.message || error).slice(0, 80)})`
           })
       },
       { timeout: 1200 },

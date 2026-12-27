@@ -39,6 +39,8 @@ const BRAND = {
 // No domínio oficial os trechos "Preencher" da história ficam escondidos.
 const PRODUCTION_HOST = 'mjr-forge-portfolio.vercel.app'
 const showGaps = typeof window !== 'undefined' && window.location.hostname !== PRODUCTION_HOST
+const forcedFx =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('fx')
 const showPerfOverlay =
   typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('perf')
 
@@ -802,9 +804,18 @@ function MobileContactBar() {
 export default function App() {
   const prefersReducedMotion = useReducedMotion()
   const isCompactViewport = useMedia('(max-width: 767px)')
-  const [mode] = useState(() => clampAutoMode(getInitialAutoMode()))
+  const [mode] = useState(() => {
+    // ?fx=low|medium|high força um nível (útil para testar).
+    const forced = new URLSearchParams(window.location.search).get('fx')
+    if (['low', 'medium', 'high'].includes(forced)) return forced
+    return clampAutoMode(getInitialAutoMode())
+  })
   const profile = useMemo(
-    () => getPerformanceProfile(mode, { prefersReducedMotion, isCompactViewport }),
+    () =>
+      getPerformanceProfile(mode, {
+        prefersReducedMotion: prefersReducedMotion && !forcedFx,
+        isCompactViewport,
+      }),
     [mode, prefersReducedMotion, isCompactViewport],
   )
 
