@@ -1,4 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { SCENE_BOUNDS } from '../lib/scenes.js'
+
+const sceneOf = value => SCENE_BOUNDS.filter(bound => value >= bound).length
 
 // Canvas fixo da viagem. Mostra um pôster em CSS na hora e liga o WebGL
 // quando o navegador fica livre, para não atrasar o primeiro conteúdo.
@@ -7,11 +10,14 @@ const JourneyCanvas = forwardRef(function JourneyCanvas({ tier, animate }, ref) 
   const instanceRef = useRef(null)
   const progressRef = useRef(0)
   const [ready, setReady] = useState(false)
+  // Sem WebGL, o pôster acompanha a cena atual (cada imagem só carrega quando a cena chega).
+  const [scene, setScene] = useState(0)
 
   useImperativeHandle(ref, () => ({
     setProgress(value) {
       progressRef.current = value
       instanceRef.current?.setProgress(value)
+      setScene(sceneOf(value))
     },
   }))
 
@@ -57,7 +63,7 @@ const JourneyCanvas = forwardRef(function JourneyCanvas({ tier, animate }, ref) 
   }, [tier, animate])
 
   return (
-    <div className="cosmos" aria-hidden="true">
+    <div className="cosmos" data-scene={ready ? undefined : scene} aria-hidden="true">
       <div className="cosmos-poster" />
       <canvas ref={canvasRef} className={`cosmos-canvas ${ready ? 'is-ready' : ''}`} />
     </div>

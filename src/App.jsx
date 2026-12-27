@@ -255,11 +255,14 @@ function ChapterOverlay({ chapter, progress, motionOn }) {
         style={motionOn ? { ...style, transformPerspective: 1200 } : { opacity: style.opacity }}
         className="chapter-card max-w-[660px]"
       >
-        <p className="text-[11px] font-semibold uppercase tracking-[0.32em] text-accent">{chapter.kicker}</p>
+        <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.32em] text-accent2">
+          <span aria-hidden="true" className="h-px w-10 bg-accent" />
+          {chapter.kicker}
+        </p>
         <h2 className="mt-5 font-display text-[clamp(2.6rem,6vw,5.6rem)] font-normal leading-[0.98] tracking-[-0.02em] text-paper">
           {chapter.title} <em className="italic text-accent">{chapter.accent}</em>
         </h2>
-        <p className="mt-5 max-w-md text-base leading-7 text-paper2 sm:text-lg sm:leading-8">{chapter.text}</p>
+        <p className="mt-5 max-w-md text-base leading-7 text-paper/85 sm:text-lg sm:leading-8">{chapter.text}</p>
       </motion.div>
     </div>
   )

@@ -93,10 +93,10 @@ vec3 project4(vec4 v, float t, float camDist) {
   return vec3(p.xy * 1.6 / max(z, 0.05), z);
 }
 
-float segDist(vec2 p, vec2 a, vec2 b) {
+float segDist(vec2 p, vec2 a, vec2 b, out float h) {
   vec2 pa = p - a;
   vec2 ba = b - a;
-  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
   return length(pa - ba * h);
 }
 
@@ -115,10 +115,13 @@ vec3 sceneTesseract(vec2 uv, float k) {
       if (dot(a, e) < 0.0) {
         vec3 pb = project4(a + 2.0 * e, t, camDist);
         if (min(pa.z, pb.z) > 0.12) {
-          float d = segDist(uv, pa.xy, pb.xy);
+          float h;
+          float d = segDist(uv, pa.xy, pb.xy, h);
           float depth = clamp(3.2 / (pa.z + pb.z), 0.25, 2.5);
           vec3 ec = j == 3 ? vec3(1.0, 0.5, 0.2) : (j == 0 ? vec3(0.55, 0.45, 1.0) : (j == 1 ? vec3(0.45, 0.85, 1.0) : vec3(0.9, 0.9, 1.0)));
-          col += ec * depth * (0.0024 / (d + 0.0024) * 0.42 + smoothstep(0.006 * depth, 0.0, d));
+          // Pulsos de energia correndo pelas arestas.
+          float pulse = exp(-pow((h - fract(uTime * 0.32 + fi * 0.173 + float(j) * 0.31)) * 6.0, 2.0));
+          col += ec * depth * (0.0024 / (d + 0.0024) * (0.36 + 0.9 * pulse) + smoothstep(0.006 * depth, 0.0, d) * (1.0 + pulse));
         }
       }
     }
@@ -183,33 +186,65 @@ vec3 sceneWormhole(vec2 uv, float k) {
 
 /* ---------------------------------------- 3. horizonte de eventos ---- */
 
-vec3 diskColor(float r, vec3 hit, vec3 vel, out float a) {
-  float x = clamp((r - 2.6) / (11.0 - 2.6), 0.0, 1.0);
-  float spin = uTime * 2.4 / (r * sqrt(r));
+// Perfil de brilho do disco: borda interna quente (perto da órbita estável), apagando para fora.
+float diskProfile(float r) {
+  return smoothstep(2.35, 3.1, r) * pow(clamp(1.0 - (r - 2.8) / 12.0, 0.0, 1.0), 1.5);
+}
+
+// Cor por temperatura: branco quente por dentro, laranja no meio, brasa por fora.
+vec3 diskTint(float r) {
+  float x = clamp((r - 2.6) / 12.0, 0.0, 1.0);
+  vec3 c = mix(vec3(1.0, 0.95, 0.88), vec3(1.0, 0.62, 0.3), smoothstep(0.0, 0.3, x));
+  return mix(c, vec3(0.75, 0.24, 0.1), smoothstep(0.35, 1.0, x));
+}
+
+// Doppler relativístico aproximado: o lado que vem na direção da câmera brilha mais e fica mais branco.
+float dopplerOf(vec3 p, vec3 rayDir) {
+  vec3 orbit = normalize(vec3(p.z, 0.0, -p.x));
+  float beta = 0.55 / sqrt(max(length(p.xz), 2.6) * 0.5);
+  return dot(orbit, -rayDir) * beta;
+}
+
+vec3 diskSurface(float r, vec3 hit, vec3 rayDir, out float a) {
+  // Rotação diferencial (Kepler): o miolo gira mais rápido e estica a turbulência em filamentos.
+  float spin = -uTime * 2.2 / (r * sqrt(r));
   float cs = cos(spin);
   float sn = sin(spin);
   vec2 q = vec2(cs * hit.x - sn * hit.z, sn * hit.x + cs * hit.z);
-  float n = noise(q * 1.3) * 0.55 + noise(q * 3.1) * 0.3 + noise(q * 7.0) * 0.15;
-  float rings = 0.5 + 0.5 * sin(r * 7.0 + n * 5.0);
-  float dens = pow(1.0 - x, 1.6) * smoothstep(0.0, 0.05, x) * (0.35 + 0.75 * n * (0.6 + 0.4 * rings));
-  vec3 c = mix(vec3(1.0, 0.93, 0.82), vec3(1.0, 0.5, 0.17), smoothstep(0.0, 0.35, x));
-  c = mix(c, vec3(0.5, 0.38, 1.0), smoothstep(0.5, 1.0, x));
-  vec3 orbit = normalize(vec3(-hit.z, 0.0, hit.x));
-  float dop = dot(orbit, normalize(vel));
-  float beam = clamp(pow(1.0 + 0.6 * dop, 3.0), 0.2, 3.2);
-  a = clamp(dens * 0.9, 0.0, 0.94);
-  return c * dens * 2.6 * beam;
+  float clumps = noise(q * 0.8) * 0.5 + noise(q * 2.2 + 3.7) * 0.3 + noise(q * 5.5 - 1.3) * 0.2;
+  float fil = noise(vec2(r * 16.0, dot(q, vec2(0.16, 0.11))));
+  float fil2 = noise(vec2(r * 41.0, dot(q, vec2(-0.09, 0.2)) + 7.0));
+  float dens = diskProfile(r) * (0.28 + 1.05 * clumps) * (0.5 + 0.35 * fil + 0.25 * fil2);
+
+  // Partículas caindo: pontos quentes que giram com o disco e descem em espiral.
+  float s = log(r) * 12.0 + uTime * 0.9;
+  float ang = atan(q.y, q.x) * 9.0 / 6.2831;
+  vec2 cell = vec2(floor(s), floor(ang));
+  float h = hash(vec3(cell, 4.0));
+  vec2 f = vec2(fract(s), fract(ang)) - 0.5;
+  float spark = step(0.9, h) * pow(max(0.0, 1.0 - length(f * vec2(2.6, 1.0)) * 2.0), 5.0) * (1.5 + 2.5 * h);
+
+  float dop = dopplerOf(hit, rayDir);
+  float beam = clamp(pow(1.0 + dop, 3.5), 0.12, 4.5);
+  vec3 c = diskTint(r);
+  c = mix(c, vec3(0.88, 0.92, 1.0), clamp(dop * 0.9, 0.0, 0.45));
+  c *= mix(vec3(1.0), vec3(1.0, 0.55, 0.35), clamp(-dop * 1.6, 0.0, 0.7));
+  c *= sqrt(clamp(1.0 - 1.0 / r, 0.0, 1.0));
+  a = clamp(dens * 1.1, 0.0, 0.96);
+  return c * (dens * 2.7 + spark * diskProfile(r)) * beam;
 }
 
 vec3 sceneBlackHole(vec2 uv, float k) {
-  float incl = mix(0.04, 0.2, k) + uPointer.y * 0.05;
-  float az = uTime * 0.025 + uPointer.x * 0.1 + k * 0.9;
-  float dist = mix(24.0, 15.0, smoothstep(0.0, 0.6, k));
+  float incl = mix(0.05, 0.16, k) + 0.025 * sin(uTime * 0.11) + uPointer.y * 0.04;
+  float az = uTime * 0.03 + uPointer.x * 0.08 + k * 0.7;
+  float dist = mix(28.0, 16.5, smoothstep(0.0, 0.65, k));
   vec3 ro = dist * vec3(sin(az) * cos(incl), sin(incl), cos(az) * cos(incl));
   vec3 fw = normalize(-ro);
   vec3 rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw));
   vec3 up = cross(fw, rt);
-  vec3 rd = normalize(fw * 1.25 + uv.x * rt + uv.y * up);
+  // Leve inclinação da câmera para o disco cruzar a tela na diagonal.
+  uv = rot(-0.12) * uv;
+  vec3 rd = normalize(fw * 1.3 + uv.x * rt + uv.y * up);
 
   vec3 pos = ro;
   vec3 vel = rd;
@@ -224,19 +259,33 @@ vec3 sceneBlackHole(vec2 uv, float k) {
     float r = sqrt(r2);
     minR = min(minR, r);
     if (r < 1.0) { trans = 0.0; break; }
-    if (r > 40.0 && dot(pos, vel) > 0.0) break;
-    float dt = clamp(0.09 * r, 0.05, 1.4);
+    if (r > 46.0 && dot(pos, vel) > 0.0) break;
+    float dt = clamp(0.085 * r, 0.04, 1.4);
+    // Geodésica de Schwarzschild na forma de Binet: a luz dobra perto do buraco.
     vec3 acc = -1.5 * h2 * pos / (r2 * r2 * r);
     vec3 prev = pos;
     vel += acc * dt;
     pos += vel * dt;
+
+    // Brilho em volume em volta do disco: dá espessura e um bloom natural.
+    float y2 = pos.y * pos.y;
+    if (y2 < 9.0) {
+      float rr = length(pos.xz);
+      float prof = diskProfile(rr);
+      if (prof > 0.001) {
+        float b = 1.0 + dopplerOf(pos, vel * inversesqrt(dot(vel, vel)));
+        float beam = clamp(b * b * b, 0.2, 3.5);
+        col += trans * diskTint(rr) * prof * beam * dt * (exp(-y2 * 9.0) * 0.16 + exp(-y2 * 0.6) * 0.022);
+      }
+    }
+
     if (prev.y * pos.y < 0.0) {
-      float s = prev.y / (prev.y - pos.y);
-      vec3 hit = mix(prev, pos, s);
-      float rr = length(hit.xz);
-      if (rr > 2.6 && rr < 11.0) {
+      float sY = prev.y / (prev.y - pos.y);
+      vec3 hit = mix(prev, pos, sY);
+      float hr = length(hit.xz);
+      if (hr > 2.3 && hr < 15.0) {
         float al;
-        vec3 dc = diskColor(rr, hit, vel, al);
+        vec3 dc = diskSurface(hr, hit, normalize(vel), al);
         col += trans * dc;
         trans *= (1.0 - al);
       }
@@ -244,8 +293,11 @@ vec3 sceneBlackHole(vec2 uv, float k) {
     if (trans < 0.02) break;
   }
 
-  col += trans * starField(normalize(vel));
-  col += vec3(1.0, 0.6, 0.3) * 0.18 * exp(-max(minR - 1.4, 0.0) * 3.0) * trans;
+  col += trans * starField(normalize(vel)) * 0.8;
+  // Anel de fótons: luz que deu a volta no buraco antes de escapar.
+  float ring = exp(-pow((minR - 1.53) * 6.0, 2.0));
+  col += trans * vec3(1.0, 0.82, 0.62) * ring * 0.45;
+  col += trans * vec3(1.0, 0.55, 0.25) * 0.12 * exp(-max(minR - 1.5, 0.0) * 2.2);
   return col;
 }
 
@@ -258,8 +310,33 @@ vec3 scene(int idx, vec2 uv) {
   return sceneBlackHole(uv, clamp((uP - B2) / (1.0 - B2), 0.0, 1.0));
 }
 
+float win(float p, float a, float b, float c, float d) {
+  return smoothstep(a, b, p) * (1.0 - smoothstep(c, d, p));
+}
+
+// Quanto texto está na tela agora (as mesmas janelas das legendas no React).
+float textFocus(float p) {
+  float f = 1.0 - smoothstep(B0 * 0.55, B0 * 0.9, p);
+  float s1 = B1 - B0;
+  float s2 = B2 - B1;
+  float s3 = 1.0 - B2;
+  f = max(f, win(p, B0 + s1 * 0.06, B0 + s1 * 0.22, B0 + s1 * 0.72, B0 + s1 * 0.9));
+  f = max(f, win(p, B1 + s2 * 0.06, B1 + s2 * 0.22, B1 + s2 * 0.72, B1 + s2 * 0.9));
+  f = max(f, win(p, B2 + s3 * 0.06, B2 + s3 * 0.22, B2 + s3 * 0.6, B2 + s3 * 0.76));
+  f = max(f, smoothstep(0.88, 0.96, p));
+  return f;
+}
+
 void main() {
+  vec2 screen = gl_FragCoord.xy / uRes;
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+  bool wide = uRes.x > uRes.y * 1.1;
+  float focus = textFocus(uP);
+  // Com texto, o objeto sai de trás das letras: para a direita no computador, para cima no celular.
+  vec2 shift = wide ? vec2(0.42 * uRes.x / uRes.y - 0.3, 0.06) : vec2(0.0, 0.3);
+  uv -= shift * focus;
+  // e a cena recua um pouco para dar ar às letras.
+  uv *= 1.0 + 0.3 * focus;
 
   int idx = 3;
   float edge = B2;
@@ -281,8 +358,15 @@ void main() {
   if (fromPrev < BW) col += vec3(0.9, 0.8, 1.0) * smoothstep(BW, 0.0, fromPrev) * 0.35 * exp(-length(uv) * 1.5);
 
   col = 1.0 - exp(-col * 1.25);
-  float vig = smoothstep(1.3, 0.3, length((gl_FragCoord.xy / uRes - 0.5) * vec2(uRes.x / uRes.y, 1.0)));
+  float vig = smoothstep(1.3, 0.3, length((screen - 0.5) * vec2(uRes.x / uRes.y, 1.0)));
   col *= mix(0.5, 1.0, vig);
+
+  // Zona do texto fica escura e calma: à esquerda e embaixo no computador, embaixo no celular.
+  float zone = wide
+    ? max(1.0 - smoothstep(0.3, 0.68, screen.x), smoothstep(0.42, 0.0, screen.y) * 0.85)
+    : 1.0 - smoothstep(0.3, 0.64, screen.y);
+  col *= 1.0 - zone * focus * 0.94;
+  col *= 1.0 - 0.12 * focus;
   gl_FragColor = vec4(col, 1.0);
 }
 `

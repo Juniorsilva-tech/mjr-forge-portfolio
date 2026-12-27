@@ -49,8 +49,8 @@ button:focus-visible {
   overflow: hidden;
 }
 
-/* Pôster: um quadro real da cena de abertura, pequeno, que aparece na hora
-   e fica como reserva quando não há WebGL. */
+/* Pôster: um quadro real da cena, pequeno, que aparece na hora
+   e fica como reserva quando não há WebGL (troca a cada cena). */
 .cosmos-poster {
   position: absolute;
   inset: 0;
@@ -61,6 +61,16 @@ button:focus-visible {
   .cosmos-poster {
     background-image: url('/poster-mobile.webp');
   }
+}
+
+.cosmos[data-scene='1'] .cosmos-poster { background-image: url('/poster-1-desktop.webp'); }
+.cosmos[data-scene='2'] .cosmos-poster { background-image: url('/poster-2-desktop.webp'); }
+.cosmos[data-scene='3'] .cosmos-poster { background-image: url('/poster-3-desktop.webp'); }
+
+@media (max-aspect-ratio: 1/1) {
+  .cosmos[data-scene='1'] .cosmos-poster { background-image: url('/poster-1-mobile.webp'); }
+  .cosmos[data-scene='2'] .cosmos-poster { background-image: url('/poster-2-mobile.webp'); }
+  .cosmos[data-scene='3'] .cosmos-poster { background-image: url('/poster-3-mobile.webp'); }
 }
 
 .cosmos-canvas {
