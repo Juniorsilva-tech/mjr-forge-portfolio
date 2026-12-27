@@ -316,13 +316,13 @@ function Shard({ char, index, progress, range }) {
 // Fechamento: depois da colisão tudo apaga e o mundo bélico fala, em pedra branca rachada com ouro.
 // Primeiro "Nada sobrevive." sozinho no preto; depois a segunda frase se monta com os estilhaços.
 function WarWorld({ progress, motionOn }) {
-  const veil = useRamp(progress, [0.925, 0.95], [0, 1])
-  const visibility = useTransform(progress, v => (v > 0.925 ? 'visible' : 'hidden'))
-  const firstOpacity = useRamp(progress, [0.945, 0.96], [0, 1])
-  const firstScale = useTransform(progress, [0.945, 0.975], [1.12, 1])
-  const secondRange = [0.968, 0.988]
+  const veil = useRamp(progress, [0.93, 0.948], [0, 1])
+  const visibility = useTransform(progress, v => (v > 0.93 ? 'visible' : 'hidden'))
+  const firstOpacity = useRamp(progress, [0.94, 0.952], [0, 1])
+  const firstScale = useTransform(progress, [0.94, 0.965], [1.12, 1])
+  const secondRange = [0.955, 0.975]
   const secondOpacity = useRamp(progress, secondRange, [0, 1])
-  const endOpacity = useRamp(progress, [0.986, 0.996], [0, 1])
+  const endOpacity = useRamp(progress, [0.975, 0.985], [0, 1])
   const second = 'Apenas o que eu construo.'
 
   return (
