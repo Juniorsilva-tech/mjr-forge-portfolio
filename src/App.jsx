@@ -6,6 +6,7 @@ import GravityCursor from './components/GravityCursor.jsx'
 import PerformanceModeToggle, { usePerformanceMode } from './components/PerformanceModeToggle.jsx'
 import ProjectMockup from './components/ProjectMockup.jsx'
 import SpatialSection from './components/SpatialSection.jsx'
+import PerfOverlay from './components/PerfOverlay.jsx'
 import {
   PerformanceProfileContext,
   getPerformanceProfile,
@@ -978,6 +979,9 @@ function MobileContactBar() {
   )
 }
 
+const showPerfOverlay =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('perf')
+
 function AppShell() {
   const { mode, setMode, resolvedMode } = usePerformanceMode()
   const prefersReducedMotion = useReducedMotion()
@@ -1057,6 +1061,7 @@ function AppShell() {
         </div>
 
         <MobileContactBar />
+        {showPerfOverlay && <PerfOverlay />}
 
         <div style={{ display: 'none' }}>
           <PerformanceModeToggle
