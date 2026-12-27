@@ -101,6 +101,40 @@ button:focus-visible {
   text-shadow: 0 2px 30px rgba(5, 6, 11, 0.85);
 }
 
+/* Letras do mundo bélico: pedra branca rachada com ouro nas fendas, em relevo. */
+.stone-type {
+  color: #efece6;
+  background-image: linear-gradient(115deg, transparent 35%, rgba(255, 236, 190, 0.55) 48%, transparent 60%),
+    url('/stone-gold.webp');
+  background-size: 260% 100%, 14em auto;
+  background-position: 120% 0, var(--tx, 50%) 50%;
+  background-blend-mode: soft-light, normal;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: stone-sheen 7s ease-in-out infinite;
+}
+
+/* Relevo com luz de verdade (filtro SVG) só onde há fôlego; no celular, sombra simples. */
+.stone-relief {
+  filter: drop-shadow(0 2px 0 rgba(120, 96, 60, 0.55)) drop-shadow(0 0 26px rgba(227, 189, 106, 0.2));
+}
+
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .stone-relief {
+    filter: url('#stone-relief') drop-shadow(0 0 30px rgba(227, 189, 106, 0.2));
+  }
+}
+
+@keyframes stone-sheen {
+  0%, 15% { background-position: 120% 0, var(--tx, 50%) 50%; }
+  60%, 100% { background-position: -20% 0, var(--tx, 50%) 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stone-type { animation: none; }
+}
+
 #contato {
   background: radial-gradient(ellipse at center, rgba(5, 6, 11, 0.55) 0%, rgba(5, 6, 11, 0.85) 70%);
 }

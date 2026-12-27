@@ -13,6 +13,8 @@ export default {
         dim: '#6c7489',
         accent: '#ff7a3d',
         accent2: '#ffb38a',
+        gold: '#e3bd6a',
+        stone: '#efece6',
         violet: '#8b7dff',
         cyan: '#6fe3ff',
       },

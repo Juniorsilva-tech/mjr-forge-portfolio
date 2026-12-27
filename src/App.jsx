@@ -35,13 +35,18 @@ const params =
 const forcedFx = ['low', 'medium', 'high'].includes(params.get('fx')) ? params.get('fx') : null
 const showPerfOverlay = params.has('perf')
 
-const [B0, B1, B2] = SCENE_BOUNDS
+const [B0, B1, B2, B3] = SCENE_BOUNDS
 const SCENES = [
   { id: '00', name: 'Tesserato', start: 0, end: B0 },
   { id: '01', name: 'Cubo', start: B0, end: B1 },
   { id: '02', name: 'Minhoca', start: B1, end: B2 },
-  { id: '03', name: 'Horizonte', start: B2, end: 1 },
+  { id: '03', name: 'Horizonte', start: B2, end: B3 },
+  { id: '04', name: 'Colisão', start: B3, end: 1 },
 ]
+
+// Janela de cada legenda dentro da cena (entra, fica, sai). O shader usa as mesmas
+// janelas para tirar o 3D de trás do texto: mudou aqui, mude em textFocus no journey.js.
+const DEFAULT_WINDOW = [0.06, 0.22, 0.72, 0.9]
 
 const CHAPTERS = [
   {
@@ -64,6 +69,14 @@ const CHAPTERS = [
     title: 'Daqui,',
     accent: 'nem a luz volta.',
     text: 'O anel que passa por cima do buraco é a luz de trás dele, dobrada pela gravidade.',
+  },
+  {
+    scene: 4,
+    window: [0.04, 0.14, 0.34, 0.46],
+    kicker: 'Capítulo 04 · Colisão',
+    title: 'Dois mundos,',
+    accent: 'um só céu.',
+    text: 'Um feito de luz, outro de pedra e ouro. Quando eles se tocam, só fica de pé o que foi bem construído.',
   },
 ]
 
@@ -242,12 +255,10 @@ function Opening({ progress, motionOn }) {
 function ChapterOverlay({ chapter, progress, motionOn }) {
   const scene = SCENES[chapter.scene]
   const span = scene.end - scene.start
-  const last = chapter.scene === 3
-  const a = scene.start + span * 0.06
-  const b = scene.start + span * 0.22
-  const c = scene.start + span * (last ? 0.6 : 0.72)
-  const d = scene.start + span * (last ? 0.76 : 0.9)
-  const style = useWindow(progress, [a, b, c, d])
+  const style = useWindow(
+    progress,
+    (chapter.window ?? DEFAULT_WINDOW).map(f => scene.start + span * f),
+  )
 
   return (
     <div className="pointer-events-none absolute inset-0 flex items-end px-5 pb-24 [perspective:1200px] lg:items-center lg:px-10 lg:pb-0">
@@ -268,29 +279,85 @@ function ChapterOverlay({ chapter, progress, motionOn }) {
   )
 }
 
-function Finale({ progress }) {
-  const opacity = useTransform(progress, [0.88, 0.96], [0, 1])
-  const y = useTransform(progress, [0.88, 0.96], [40, 0])
-  // Escondido de verdade antes de aparecer, para o botão invisível não roubar cliques.
-  const visibility = useTransform(progress, (v) => (v > 0.88 ? 'visible' : 'hidden'))
+// Um pedaço de letra que vem dos destroços da colisão e encaixa no lugar.
+function Shard({ char, index, progress, range }) {
+  const r1 = Math.sin(index * 12.9898) * 43758.5453
+  const r2 = Math.sin(index * 78.233) * 12543.123
+  const rx = (r1 - Math.floor(r1) - 0.5) * 2
+  const ry = (r2 - Math.floor(r2) - 0.5) * 2
+  const [a, b] = range
+  const local = [a + (b - a) * (index % 7) * 0.05, b]
+  const x = useTransform(progress, local, [`${rx * 60}vw`, '0vw'])
+  const y = useTransform(progress, local, [`${ry * 45}vh`, '0vh'])
+  const rotate = useTransform(progress, local, [rx * 160, 0])
+  const opacity = useTransform(progress, local, [0, 1])
+
+  if (char === ' ') return <span className="inline-block w-[0.28em]" aria-hidden="true" />
+  return (
+    <motion.span
+      style={{ x, y, rotate, opacity, '--tx': `${(index * 37) % 100}%` }}
+      className="stone-type inline-block"
+      aria-hidden="true"
+    >
+      {char}
+    </motion.span>
+  )
+}
+
+// Fechamento: depois da colisão tudo apaga e o mundo bélico fala, em pedra branca rachada com ouro.
+// Primeiro "Nada sobrevive." sozinho no preto; depois a segunda frase se monta com os estilhaços.
+function WarWorld({ progress, motionOn }) {
+  const veil = useTransform(progress, [0.925, 0.95], [0, 1])
+  const visibility = useTransform(progress, v => (v > 0.925 ? 'visible' : 'hidden'))
+  const firstOpacity = useTransform(progress, [0.945, 0.96], [0, 1])
+  const firstScale = useTransform(progress, [0.945, 0.975], [1.12, 1])
+  const secondRange = [0.968, 0.988]
+  const secondOpacity = useTransform(progress, secondRange, [0, 1])
+  const endOpacity = useTransform(progress, [0.986, 0.996], [0, 1])
+  const second = 'Apenas o que eu construo.'
 
   return (
-    <motion.div
-      style={{ opacity, y, visibility }}
-      className="absolute inset-x-0 bottom-24 flex justify-center px-5 text-center lg:bottom-20"
-    >
-      <div>
-        <p className="text-[11px] uppercase tracking-[0.34em] text-paper2">Fim da viagem</p>
-        <p className="mt-3 font-display text-[clamp(2.4rem,5vw,4.6rem)] leading-none text-paper">
-          Começo da <em className="italic text-accent">conversa.</em>
-        </p>
-        <a
-          href="#contato"
-          className="mt-6 inline-flex items-center gap-2 rounded-full bg-accent px-6 py-3 text-sm font-semibold text-ink transition hover:bg-accent2"
-        >
-          Falar com o Junior
-          <Icon name="down" className="h-4 w-4" />
-        </a>
+    <motion.div style={{ visibility }} className="absolute inset-0">
+      <motion.div style={{ opacity: veil }} className="absolute inset-0 bg-black" aria-hidden="true" />
+      <div className="relative flex h-full flex-col items-center justify-center px-5 pb-16 text-center">
+        <h2 className="font-display font-normal uppercase leading-[0.92] tracking-[0.01em]">
+          <motion.span
+            style={{ opacity: firstOpacity, scale: motionOn ? firstScale : 1 }}
+            className="stone-type stone-relief block text-[clamp(3.6rem,12.5vw,12rem)]"
+          >
+            Nada sobrevive.
+          </motion.span>
+          <span className="sr-only">{second}</span>
+          {motionOn ? (
+            <span className="stone-relief mt-4 block text-[clamp(1.9rem,6vw,5.6rem)] sm:mt-6" aria-hidden="true">
+              {second.split('').map((char, index) => (
+                <Shard key={index} char={char} index={index} progress={progress} range={secondRange} />
+              ))}
+            </span>
+          ) : (
+            <motion.span
+              style={{ opacity: secondOpacity }}
+              className="stone-type stone-relief mt-4 block text-[clamp(1.9rem,6vw,5.6rem)] sm:mt-6"
+              aria-hidden="true"
+            >
+              {second}
+            </motion.span>
+          )}
+        </h2>
+        <motion.div style={{ opacity: endOpacity }} className="flex flex-col items-center">
+          <p className="mt-10 flex items-center gap-3 font-display text-2xl italic text-gold sm:text-3xl">
+            <span aria-hidden="true" className="h-px w-10 bg-gold/70" />
+            Junior Silva
+            <span aria-hidden="true" className="h-px w-10 bg-gold/70" />
+          </p>
+          <a
+            href="#contato"
+            className="mt-7 inline-flex items-center gap-2 rounded-full border border-gold/60 px-6 py-3 text-sm font-semibold text-stone transition hover:border-gold hover:bg-gold hover:text-black"
+          >
+            Falar com o Junior
+            <Icon name="down" className="h-4 w-4" />
+          </a>
+        </motion.div>
       </div>
     </motion.div>
   )
@@ -338,14 +405,14 @@ function Journey({ canvasRef, motionOn }) {
   })
 
   return (
-    <section id="viagem" ref={ref} className="relative h-[620vh]" aria-label="Viagem">
+    <section id="viagem" ref={ref} className="relative h-[900vh]" aria-label="Viagem">
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         <div className="journey-scrim" aria-hidden="true" />
         <Opening progress={scrollYProgress} motionOn={motionOn} />
         {CHAPTERS.map(chapter => (
           <ChapterOverlay key={chapter.scene} chapter={chapter} progress={scrollYProgress} motionOn={motionOn} />
         ))}
-        <Finale progress={scrollYProgress} />
+        <WarWorld progress={scrollYProgress} motionOn={motionOn} />
         <Hud progress={scrollYProgress} />
       </div>
     </section>
@@ -390,6 +457,27 @@ function Contact() {
   )
 }
 
+// Relevo das letras de pedra: luz de cima à esquerda, sombra nas bordas e brilho no ouro.
+function StoneReliefFilter() {
+  return (
+    <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
+      <filter id="stone-relief" x="-5%" y="-10%" width="110%" height="120%" colorInterpolationFilters="sRGB">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="1.6" result="blur" />
+        <feDiffuseLighting in="blur" surfaceScale="3.2" diffuseConstant="1.12" lightingColor="#ffffff" result="diffuse">
+          <feDistantLight azimuth="225" elevation="52" />
+        </feDiffuseLighting>
+        <feSpecularLighting in="blur" surfaceScale="3.2" specularConstant="0.8" specularExponent="24" lightingColor="#fff1cf" result="spec">
+          <feDistantLight azimuth="225" elevation="40" />
+        </feSpecularLighting>
+        <feComposite in="SourceGraphic" in2="diffuse" operator="arithmetic" k1="1.08" result="lit" />
+        <feComposite in="spec" in2="SourceAlpha" operator="in" result="specIn" />
+        <feComposite in="lit" in2="specIn" operator="arithmetic" k2="1" k3="0.45" result="shaded" />
+        <feComposite in="shaded" in2="SourceAlpha" operator="in" />
+      </filter>
+    </svg>
+  )
+}
+
 /* --------------------------------------------------------------- app ---- */
 
 export default function App() {
@@ -429,6 +517,7 @@ export default function App() {
         Pular para o contato
       </a>
 
+      <StoneReliefFilter />
       <JourneyCanvas ref={canvasRef} tier={profile.key} animate={profile.motionEnabled} />
       <Header />
 

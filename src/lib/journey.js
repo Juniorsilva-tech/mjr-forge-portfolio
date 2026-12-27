@@ -4,6 +4,7 @@
 //   1. Dentro do cubo: corredor infinito de cubos de luz, girando.
 //   2. Buraco de minhoca: túnel em espiral com estrelas esticadas.
 //   3. Horizonte de eventos: buraco negro com lente gravitacional e disco de acreção.
+//   4. Colisão: dois mundos se chocam (um deles de pedra branca com fendas de ouro) e tudo apaga.
 // O custo é controlado por resolução interna, passos do ray marching e FPS alvo.
 
 import { SCENE_BOUNDS } from './scenes.js'
@@ -28,6 +29,7 @@ uniform vec2 uPointer;
 #define B0 ${SCENE_BOUNDS[0].toFixed(3)}
 #define B1 ${SCENE_BOUNDS[1].toFixed(3)}
 #define B2 ${SCENE_BOUNDS[2].toFixed(3)}
+#define B3 ${SCENE_BOUNDS[3].toFixed(3)}
 #define BW 0.03
 
 mat2 rot(float a) {
@@ -301,13 +303,191 @@ vec3 sceneBlackHole(vec2 uv, float k) {
   return col;
 }
 
+/* ---------------------------------------------- 4. colisão de mundos ---- */
+
+// Ruído 3D direto na esfera: sem costura nenhuma na superfície dos mundos.
+float noise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash(i), hash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hash(i + vec3(0.0, 1.0, 0.0)), hash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0.0, 0.0, 1.0)), hash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(hash(i + vec3(0.0, 1.0, 1.0)), hash(i + vec3(1.0)), f.x), f.y),
+    f.z);
+}
+
+float fbm3(vec3 p) {
+  float a = 0.5;
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    s += a * noise3(p);
+    p = p * 2.03 + vec3(1.7, -0.6, 2.3);
+    a *= 0.5;
+  }
+  return s;
+}
+
+// Distância até a borda da célula de Voronoi em 3D: vira rede de rachaduras.
+float crack3(vec3 p) {
+  vec3 n = floor(p);
+  vec3 f = fract(p);
+  float d1 = 8.0;
+  float d2 = 8.0;
+  for (int k = -1; k <= 1; k++) {
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec3 g = vec3(float(i), float(j), float(k));
+        vec3 c = n + g;
+        vec3 o = vec3(hash(c), hash(c + 17.1), hash(c + 31.7));
+        float d = length(g + o - f);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+      }
+    }
+  }
+  return d2 - d1;
+}
+
+bool sphereHit(vec3 ro, vec3 rd, vec3 c, float r, out float t) {
+  vec3 oc = ro - c;
+  float b = dot(oc, rd);
+  float h = b * b - dot(oc, oc) + r * r;
+  if (h < 0.0) return false;
+  t = -b - sqrt(h);
+  return t > 0.0;
+}
+
+// O mundo bélico: pedra branca rachada, com ouro brilhando por dentro das fendas.
+vec3 stoneWorld(vec3 n, vec3 rd, vec3 lig, float heat) {
+  vec3 q = n * 1.6;
+  vec3 warp = vec3(fbm3(q * 1.2 + 2.0), fbm3(q * 1.2 - 5.0), fbm3(q * 1.2 + 9.0)) - 0.5;
+  float big = abs(fbm3(q + warp * 1.2) - 0.5);
+  float width = 0.008 + 0.028 * smoothstep(0.35, 0.75, noise3(q * 1.6 + 9.0));
+  float fissure = smoothstep(width, width * 0.2, big);
+  float edge = crack3(q * 3.2 + warp * 1.5);
+  float region = smoothstep(0.42, 0.62, fbm3(q * 1.3 + 4.0));
+  float fine = smoothstep(0.03, 0.0, edge) * region;
+  float hair = smoothstep(0.02, 0.0, crack3(q * 8.0 + 2.0)) * 0.45 * smoothstep(0.5, 0.7, noise3(q * 2.2));
+
+  // Relevo: a crosta se levanta entre as rachaduras e afunda na beira do ouro.
+  vec3 bump = vec3(noise3(q * 7.0), noise3(q * 7.0 + 3.3), noise3(q * 7.0 - 2.1)) - 0.5;
+  vec3 nb = normalize(n + bump * 0.2);
+  float dif = max(dot(nb, lig), 0.0);
+  float wrap = dot(nb, lig) * 0.5 + 0.5;
+  float ao = mix(0.55, 1.0, smoothstep(0.0, width + 0.03, big)) * mix(mix(0.92, 0.72, region), 1.0, smoothstep(0.0, 0.08, edge));
+  vec3 stone = vec3(0.95, 0.93, 0.89) * (0.84 + 0.18 * fbm3(q * 4.0));
+  vec3 col = stone * (dif * 1.25 + wrap * 0.16 + 0.03) * ao;
+  float spec = pow(max(dot(reflect(-lig, nb), -rd), 0.0), 30.0);
+  col += vec3(1.0, 0.97, 0.9) * spec * 0.22 * ao;
+
+  vec3 gold = mix(vec3(0.72, 0.48, 0.15), vec3(1.0, 0.84, 0.47), noise3(q * 14.0));
+  float goldMask = max(fissure, max(fine, hair));
+  // O ouro brilha por luz própria (aparece até no lado escuro) e reflete a luz.
+  vec3 goldCol = gold * (0.25 + dif * 1.1 + spec * 2.5) + gold * (0.18 + heat) * (fissure * 1.4 + fine * 0.7);
+  col = mix(col, goldCol, goldMask);
+  col += vec3(1.0, 0.72, 0.3) * smoothstep(width + 0.04, 0.0, big) * (0.03 + heat * 0.45) * (1.0 - fissure);
+  float rim = pow(1.0 - max(dot(n, -rd), 0.0), 4.0);
+  col += vec3(1.0, 0.88, 0.65) * rim * 0.22 * wrap;
+  return col;
+}
+
+// O outro mundo: oceano violeta, nuvens e luzes de cidade no lado escuro.
+vec3 blueWorld(vec3 n, vec3 rd, vec3 lig, float t) {
+  vec3 m = n;
+  m.xz = rot(t * 0.05) * m.xz;
+  vec3 q = m * 1.8;
+  float h = fbm3(q);
+  float land = smoothstep(0.5, 0.54, h);
+  float cloud = smoothstep(0.52, 0.8, fbm3(q * 1.8 + vec3(t * 0.02, 0.0, 0.0)));
+  float dif = max(dot(n, lig), 0.0);
+  vec3 base = mix(vec3(0.03, 0.05, 0.18), mix(vec3(0.24, 0.2, 0.5), vec3(0.45, 0.4, 0.7), smoothstep(0.55, 0.7, h)), land);
+  vec3 col = base * (dif * 1.25 + 0.03) + vec3(0.92, 0.94, 1.0) * cloud * (dif * 0.85 + 0.02);
+  col += vec3(1.0) * pow(max(dot(reflect(-lig, n), -rd), 0.0), 40.0) * (1.0 - land) * 0.5;
+  float city = step(0.8, noise3(q * 40.0)) * land * smoothstep(0.1, -0.25, dot(n, lig));
+  col += vec3(0.5, 0.85, 1.0) * city * 0.8;
+  float rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+  col += vec3(0.35, 0.5, 1.0) * rim * (0.2 + dif * 0.9);
+  return col;
+}
+
+vec3 sceneCollision(vec2 uv, float k) {
+  bool wide = uRes.x > uRes.y * 1.1;
+  vec2 axis = wide ? normalize(vec2(1.0, 0.16)) : normalize(vec2(0.14, 1.0));
+  float approach = smoothstep(0.0, 0.6, k);
+  float D = mix(wide ? 8.6 : 7.0, 2.2, approach);
+  float RA = wide ? 2.7 : 2.4;
+  float RB = wide ? 3.1 : 2.7;
+  vec3 cB = vec3(axis * D, 13.0);
+  vec3 cA = vec3(-axis * D * 0.92, 13.0 + 0.6);
+  vec3 ro = vec3(uPointer * 0.25, mix(0.0, 2.5, approach));
+  vec3 rd = normalize(vec3(uv, 1.7));
+  vec3 lig = normalize(vec3(-0.55, 0.6, -0.55));
+
+  // Contato: quando os mundos se tocam, o ouro vaza pelas fendas e uma onda de choque abre.
+  vec3 ab = cB - cA;
+  float gap = length(ab);
+  vec3 dirAB = ab / gap;
+  float contact = clamp((RA + RB - gap) / 1.6, 0.0, 1.0);
+  vec3 cp = 0.5 * ((cA + dirAB * RA) + (cB - dirAB * RB));
+
+  vec3 col = starField(rd) * (1.0 - 0.6 * contact);
+  float tA;
+  float tB;
+  bool hA = sphereHit(ro, rd, cA, RA, tA);
+  bool hB = sphereHit(ro, rd, cB, RB, tB);
+  if (hA || hB) {
+    bool useB = hB && (!hA || tB < tA);
+    float t = useB ? tB : tA;
+    vec3 hit = ro + rd * t;
+    float near = exp(-length(hit - cp) * 0.9) * contact;
+    if (useB) {
+      vec3 n = normalize(hit - cB);
+      n.xz = rot(uTime * 0.04) * n.xz;
+      col = stoneWorld(n, rd, lig, near * 4.0 + contact * 0.6);
+    } else {
+      vec3 n = normalize(hit - cA);
+      col = blueWorld(n, rd, lig, uTime);
+      // O choque racha o outro mundo também, com o mesmo ouro.
+      float crack = smoothstep(0.05, 0.0, crack3(n * 5.0)) * smoothstep(0.1, 0.5, near);
+      col = mix(col, vec3(1.0, 0.78, 0.36) * (1.0 + 3.0 * near), crack);
+    }
+    col += vec3(1.0, 0.8, 0.45) * near * near * 2.5;
+  } else {
+    // Halo de atmosfera em volta dos dois mundos.
+    float gA = length(cross(cA - ro, rd)) - RA;
+    float gB = length(cross(cB - ro, rd)) - RB;
+    col += vec3(0.35, 0.5, 1.0) * exp(-max(gA, 0.0) * 3.0) * 0.35;
+    col += vec3(1.0, 0.85, 0.55) * exp(-max(gB, 0.0) * 3.0) * 0.3;
+  }
+
+  vec2 pc = cp.xy / (cp.z - ro.z) * 1.7;
+  float dc = length(uv - pc);
+  col += vec3(1.0, 0.86, 0.55) * exp(-dc * 7.0) * contact * 3.0;
+  float ringR = contact * 1.4;
+  col += vec3(1.0, 0.9, 0.7) * exp(-pow((dc - ringR) * 12.0, 2.0)) * contact * (1.0 - contact) * 3.0;
+
+  // Estilhaços de ouro saindo do ponto de impacto.
+  float ang = atan(uv.y - pc.y, uv.x - pc.x) * 64.0 / 6.2831;
+  float lane = floor(ang);
+  float hl = hash2(vec2(lane, 7.0));
+  float travel = fract(hl + contact * 1.6);
+  float spark = exp(-pow((dc - travel * 1.6 * contact) * 40.0, 2.0)) * exp(-pow((fract(ang) - 0.5) * 6.0, 2.0));
+  col += mix(vec3(0.95, 0.93, 0.88), vec3(1.0, 0.8, 0.42), step(0.7, hl)) * spark * step(0.3, hl) * contact * 2.4;
+
+  // Clarão branco-ouro e depois o corte para o preto absoluto.
+  float flash = smoothstep(0.64, 0.7, k) * (1.0 - smoothstep(0.7, 0.76, k));
+  col += vec3(1.0, 0.93, 0.78) * flash * 1.8;
+  col *= 1.0 - smoothstep(0.7, 0.8, k);
+  return col;
+}
+
 /* ------------------------------------------------------- montagem ---- */
 
 vec3 scene(int idx, vec2 uv) {
   if (idx == 0) return sceneTesseract(uv, clamp(uP / B0, 0.0, 1.0));
   if (idx == 1) return sceneCube(uv, clamp((uP - B0) / (B1 - B0), 0.0, 1.0));
   if (idx == 2) return sceneWormhole(uv, clamp((uP - B1) / (B2 - B1), 0.0, 1.0));
-  return sceneBlackHole(uv, clamp((uP - B2) / (1.0 - B2), 0.0, 1.0));
+  if (idx == 3) return sceneBlackHole(uv, clamp((uP - B2) / (B3 - B2), 0.0, 1.0));
+  return sceneCollision(uv, clamp((uP - B3) / (1.0 - B3), 0.0, 1.0));
 }
 
 float win(float p, float a, float b, float c, float d) {
@@ -319,11 +499,12 @@ float textFocus(float p) {
   float f = 1.0 - smoothstep(B0 * 0.55, B0 * 0.9, p);
   float s1 = B1 - B0;
   float s2 = B2 - B1;
-  float s3 = 1.0 - B2;
+  float s3 = B3 - B2;
+  float s4 = 1.0 - B3;
   f = max(f, win(p, B0 + s1 * 0.06, B0 + s1 * 0.22, B0 + s1 * 0.72, B0 + s1 * 0.9));
   f = max(f, win(p, B1 + s2 * 0.06, B1 + s2 * 0.22, B1 + s2 * 0.72, B1 + s2 * 0.9));
-  f = max(f, win(p, B2 + s3 * 0.06, B2 + s3 * 0.22, B2 + s3 * 0.6, B2 + s3 * 0.76));
-  f = max(f, smoothstep(0.88, 0.96, p));
+  f = max(f, win(p, B2 + s3 * 0.06, B2 + s3 * 0.22, B2 + s3 * 0.72, B2 + s3 * 0.9));
+  f = max(f, win(p, B3 + s4 * 0.04, B3 + s4 * 0.14, B3 + s4 * 0.34, B3 + s4 * 0.46));
   return f;
 }
 
@@ -338,23 +519,24 @@ void main() {
   // e a cena recua um pouco para dar ar às letras.
   uv *= 1.0 + 0.3 * focus;
 
-  int idx = 3;
-  float edge = B2;
+  int idx = 4;
+  float edge = B3;
   if (uP < B0) { idx = 0; edge = B0; }
   else if (uP < B1) { idx = 1; edge = B1; }
   else if (uP < B2) { idx = 2; edge = B2; }
+  else if (uP < B3) { idx = 3; edge = B3; }
 
   vec3 col = scene(idx, uv);
 
   // Travessia: perto da fronteira, mistura com a próxima cena e acende um clarão.
   float toNext = edge - uP;
-  if (idx < 3 && toNext < BW) {
+  if (idx < 4 && toNext < BW) {
     float m = smoothstep(BW, 0.0, toNext);
     vec2 warp = uv * (1.0 - 0.35 * m);
     col = mix(col, scene(idx + 1, warp), m * 0.85);
     col += vec3(0.9, 0.8, 1.0) * pow(m, 3.0) * 0.6 * exp(-length(uv) * 1.5);
   }
-  float fromPrev = uP - (idx == 0 ? -1.0 : (idx == 1 ? B0 : (idx == 2 ? B1 : B2)));
+  float fromPrev = uP - (idx == 0 ? -1.0 : (idx == 1 ? B0 : (idx == 2 ? B1 : (idx == 3 ? B2 : B3))));
   if (fromPrev < BW) col += vec3(0.9, 0.8, 1.0) * smoothstep(BW, 0.0, fromPrev) * 0.35 * exp(-length(uv) * 1.5);
 
   col = 1.0 - exp(-col * 1.25);
