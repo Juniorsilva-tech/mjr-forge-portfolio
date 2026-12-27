@@ -49,26 +49,17 @@ button:focus-visible {
   overflow: hidden;
 }
 
-/* Pôster em CSS: aparece na hora e serve de reserva sem WebGL. */
+/* Pôster: um quadro real da cena de abertura, pequeno, que aparece na hora
+   e fica como reserva quando não há WebGL. */
 .cosmos-poster {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse 22% 7% at 72% 46%, rgba(255, 170, 110, 0.55), transparent 70%),
-    radial-gradient(circle at 72% 46%, #000 0 8.5%, rgba(255, 140, 70, 0.35) 9.5%, transparent 16%),
-    radial-gradient(ellipse 40% 14% at 72% 46%, rgba(255, 122, 61, 0.18), transparent 70%),
-    radial-gradient(circle at 20% 80%, rgba(139, 125, 255, 0.16), transparent 40%),
-    radial-gradient(circle at 85% 10%, rgba(111, 227, 255, 0.08), transparent 35%),
-    #05060b;
+  background: #05060b url('/poster-desktop.webp') center / cover no-repeat;
 }
 
 @media (max-aspect-ratio: 1/1) {
   .cosmos-poster {
-    background:
-      radial-gradient(ellipse 42% 6% at 50% 20%, rgba(255, 170, 110, 0.55), transparent 70%),
-      radial-gradient(circle at 50% 20%, #000 0 13%, rgba(255, 140, 70, 0.35) 14.5%, transparent 24%),
-      radial-gradient(circle at 20% 85%, rgba(139, 125, 255, 0.18), transparent 45%),
-      #05060b;
+    background-image: url('/poster-mobile.webp');
   }
 }
 
@@ -85,43 +76,27 @@ button:focus-visible {
   opacity: 1;
 }
 
-/* Véu que garante leitura do texto sobre o fundo. */
-.cosmos-scrim {
+/* Véu que garante a leitura do texto sobre a viagem. */
+.journey-scrim {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   background:
-    linear-gradient(90deg, rgba(5, 6, 11, 0.82) 0%, rgba(5, 6, 11, 0.55) 38%, rgba(5, 6, 11, 0.08) 68%),
-    linear-gradient(180deg, transparent 60%, rgba(5, 6, 11, 0.6) 100%);
+    linear-gradient(180deg, rgba(5, 6, 11, 0.55) 0%, transparent 18%, transparent 52%, rgba(5, 6, 11, 0.82) 100%),
+    linear-gradient(90deg, rgba(5, 6, 11, 0.55) 0%, transparent 55%);
 }
 
-@media (max-width: 767px) {
-  .cosmos-scrim {
-    background: linear-gradient(180deg, rgba(5, 6, 11, 0.25) 0%, rgba(5, 6, 11, 0.7) 38%, rgba(5, 6, 11, 0.78) 100%);
-  }
+.chapter-card,
+#viagem h1 {
+  text-shadow: 0 2px 30px rgba(5, 6, 11, 0.85);
 }
 
-/* ---------- Faixa de palavras ---------- */
-
-.marquee-track {
-  animation: marquee 38s linear infinite;
-}
-
-@keyframes marquee {
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-html[data-motion='reduce'] .marquee-track {
-  animation: none;
+#contato {
+  background: radial-gradient(ellipse at center, rgba(5, 6, 11, 0.55) 0%, rgba(5, 6, 11, 0.85) 70%);
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
-  }
-
-  .marquee-track {
-    animation: none;
   }
 }

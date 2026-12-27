@@ -1,32 +1,42 @@
-import { useEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 
-// Fundo fixo: primeiro um "pôster" em CSS (aparece na hora, sem custo),
-// depois o buraco negro em WebGL entra por cima quando o navegador está livre.
-export default function CosmosBackground({ tier, animate }) {
+// Canvas fixo da viagem. Mostra um pôster em CSS na hora e liga o WebGL
+// quando o navegador fica livre, para não atrasar o primeiro conteúdo.
+const JourneyCanvas = forwardRef(function JourneyCanvas({ tier, animate }, ref) {
   const canvasRef = useRef(null)
+  const instanceRef = useRef(null)
+  const progressRef = useRef(0)
   const [ready, setReady] = useState(false)
+
+  useImperativeHandle(ref, () => ({
+    setProgress(value) {
+      progressRef.current = value
+      instanceRef.current?.setProgress(value)
+    },
+  }))
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return undefined
 
-    let instance = null
     let cancelled = false
-    const idle = window.requestIdleCallback ?? (cb => window.setTimeout(cb, 250))
+    const idle = window.requestIdleCallback ?? (cb => window.setTimeout(cb, 200))
     const cancelIdle = window.cancelIdleCallback ?? window.clearTimeout
 
     const handle = idle(
       () => {
-        import('../lib/blackhole.js')
-          .then(({ createBlackHole }) => {
+        import('../lib/journey.js')
+          .then(({ createJourney }) => {
             if (cancelled) return
-            instance = createBlackHole(canvas, {
+            const instance = createJourney(canvas, {
               tier,
               animate,
               onFallback: mode => {
                 document.documentElement.dataset.background = mode
               },
             })
+            instance.setProgress(progressRef.current)
+            instanceRef.current = instance
             document.documentElement.dataset.background = instance.mode
             setReady(true)
           })
@@ -34,13 +44,14 @@ export default function CosmosBackground({ tier, animate }) {
             document.documentElement.dataset.background = `css (${String(error?.message || error).slice(0, 80)})`
           })
       },
-      { timeout: 1200 },
+      { timeout: 1000 },
     )
 
     return () => {
       cancelled = true
       cancelIdle(handle)
-      instance?.destroy()
+      instanceRef.current?.destroy()
+      instanceRef.current = null
       setReady(false)
     }
   }, [tier, animate])
@@ -49,7 +60,8 @@ export default function CosmosBackground({ tier, animate }) {
     <div className="cosmos" aria-hidden="true">
       <div className="cosmos-poster" />
       <canvas ref={canvasRef} className={`cosmos-canvas ${ready ? 'is-ready' : ''}`} />
-      <div className="cosmos-scrim" />
     </div>
   )
-}
+})
+
+export default JourneyCanvas
