@@ -17,7 +17,7 @@ attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 `
 
-function fragmentSource({ bhSteps, cubeSteps, particles, synSteps, belicoSteps }) {
+function fragmentSource({ bhSteps, cubeSteps, particles, synSteps, belicoSteps, shadowSteps, relief }) {
   return `
 precision highp float;
 uniform vec2 uRes;
@@ -30,11 +30,16 @@ uniform vec2 uPointer;
 #define PARTICLES ${particles}
 #define SYN_STEPS ${synSteps}
 #define BELICO_STEPS ${belicoSteps}
+#define SHADOW_STEPS ${shadowSteps}
+#define EARTH_RELIEF ${relief}
 #define B0 ${SCENE_BOUNDS[0].toFixed(3)}
 #define B1 ${SCENE_BOUNDS[1].toFixed(3)}
 #define B2 ${SCENE_BOUNDS[2].toFixed(3)}
 #define B3 ${SCENE_BOUNDS[3].toFixed(3)}
 #define BW 0.03
+
+// Quanto desfocar este pixel no pós (profundidade de campo); cada cena pode escrever aqui.
+float gCoc;
 
 mat2 rot(float a) {
   float c = cos(a);
@@ -109,8 +114,11 @@ float segDist(vec2 p, vec2 a, vec2 b, out float h) {
 vec3 sceneTesseract(vec2 uv, float k) {
   float t = uTime * 0.35 + k * 2.2;
   float camDist = mix(4.2, 0.9, k * k);
-  vec3 col = starField(normalize(vec3(uv, 1.4))) * 0.8;
+  vec3 col = starField(normalize(vec3(uv + uPointer * 0.02, 1.4))) * 0.8;
   col += vec3(0.35, 0.25, 0.9) * 0.08 * exp(-length(uv) * 2.5);
+  // Núcleo: uma luz respirando no centro do hipercubo, com névoa em volta.
+  float breathe = 0.6 + 0.4 * sin(uTime * 1.3);
+  col += vec3(1.0, 0.62, 0.3) * 0.05 * breathe * exp(-length(uv) * 6.0) * (1.0 + k * 3.0);
 
   for (int i = 0; i < 16; i++) {
     float fi = float(i);
@@ -127,7 +135,13 @@ vec3 sceneTesseract(vec2 uv, float k) {
           vec3 ec = j == 3 ? vec3(1.0, 0.5, 0.2) : (j == 0 ? vec3(0.55, 0.45, 1.0) : (j == 1 ? vec3(0.45, 0.85, 1.0) : vec3(0.9, 0.9, 1.0)));
           // Pulsos de energia correndo pelas arestas.
           float pulse = exp(-pow((h - fract(uTime * 0.32 + fi * 0.173 + float(j) * 0.31)) * 6.0, 2.0));
-          col += ec * depth * (0.0024 / (d + 0.0024) * (0.36 + 0.9 * pulse) + smoothstep(0.006 * depth, 0.0, d) * (1.0 + pulse));
+          // Arestas longe ficam mais largas e suaves (profundidade de campo).
+          float zf = mix(pa.z, pb.z, h);
+          float blur = clamp(abs(zf - camDist + 0.4) * 0.35, 0.0, 1.0);
+          float wdt = 0.006 * depth * (1.0 + blur * 2.5);
+          float core = smoothstep(wdt, 0.0, d) * (1.0 + pulse) * (1.0 - blur * 0.6);
+          col += ec * depth * (0.0024 / (d + 0.0024) * (0.36 + 0.9 * pulse) + core);
+          gCoc = max(gCoc, blur * smoothstep(0.05, 0.0, d) * 0.8);
         }
       }
     }
@@ -185,6 +199,19 @@ vec3 sceneWormhole(vec2 uv, float k) {
   vec3 col = wall * streak * smoothstep(0.02, 0.5, r) + vec3(0.8, 0.9, 1.0) * lines * 0.8;
   float fog = smoothstep(0.0, 0.35, r);
   col *= fog;
+  // Estrelas passando em três profundidades: as perto correm mais e esticam mais.
+  for (int L = 0; L < 3; L++) {
+    float fl = float(L);
+    float zz = 0.9 / r + speed * (1.6 - fl * 0.4) + fl * 13.0;
+    vec2 cell = vec2(floor(a * (6.0 + fl * 4.0) / 6.2831), floor(zz * 1.5));
+    float hs = hash2(cell + fl * 31.0);
+    if (hs > 0.8) {
+      float fz = fract(zz * 1.5);
+      float fa = fract(a * (6.0 + fl * 4.0) / 6.2831) - 0.5;
+      float streak2 = smoothstep(0.08, 0.0, abs(fa)) * smoothstep(0.0, 0.3, fz) * smoothstep(1.0, 0.6, fz);
+      col += vec3(0.85, 0.9, 1.0) * streak2 * (0.5 - fl * 0.12) * smoothstep(0.05, 0.4, r);
+    }
+  }
   // A luz do fim do túnel: o horizonte de eventos chegando.
   col += vec3(1.0, 0.7, 0.4) * exp(-r * mix(9.0, 3.5, k)) * (0.6 + 0.8 * k);
   return col;
@@ -351,6 +378,28 @@ float crack3(vec3 p) {
   return d2 - d1;
 }
 
+// Igual ao crack3, mas devolve também um número fixo da célula mais próxima (para dar
+// altura diferente a cada placa).
+vec2 crackId3(vec3 p) {
+  vec3 n = floor(p);
+  vec3 f = fract(p);
+  float d1 = 8.0;
+  float d2 = 8.0;
+  float id = 0.0;
+  for (int k = -1; k <= 1; k++) {
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec3 g = vec3(float(i), float(j), float(k));
+        vec3 c = n + g;
+        vec3 o = vec3(hash(c), hash(c + 17.1), hash(c + 31.7));
+        float d = length(g + o - f);
+        if (d < d1) { d2 = d1; d1 = d; id = hash(c + 5.3); } else if (d < d2) { d2 = d; }
+      }
+    }
+  }
+  return vec2(d2 - d1, id);
+}
+
 bool sphereHit(vec3 ro, vec3 rd, vec3 c, float r, out float t) {
   vec3 oc = ro - c;
   float b = dot(oc, rd);
@@ -408,15 +457,31 @@ float fbm6(vec3 p) {
   return s;
 }
 
-// Uma Terra mais realista: costas com domínio distorcido, cordilheiras, faixas de clima por
-// latitude, oceano raso turquesa, gelo, nuvens em redemoinho, cidades à noite e atmosfera
-// (azul na borda, laranja no terminador, como no espalhamento de Rayleigh).
+// Terra com profundidade: relevo de verdade (a normal vem da própria altura do terreno, então
+// as serras têm lado claro e lado na sombra), sombra do relevo na direção do sol, nuvens numa
+// camada acima do chão (com paralaxe na borda, volume iluminado e sombra projetada no solo),
+// oceano com brilho do sol, cidades à noite. A atmosfera em volume é somada fora daqui.
+float earthH(vec3 q, vec3 w) {
+  return fbm6(q + w * 0.9);
+}
+
+float earthCloud(vec3 m, float t, float seed) {
+  vec3 cw = vec3(fbm3(m * 2.0 + vec3(t * 0.01, 0.0, seed)), fbm3(m * 2.0 + 9.0), 0.0) - 0.5;
+  return smoothstep(0.5, 0.78, fbm6(m * 2.6 + cw * 1.6 + seed));
+}
+
 vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
+  // Tudo no referencial do planeta (que gira devagar).
+  mat2 spin = rot(t * 0.03 + seed);
   vec3 m = n;
-  m.xz = rot(t * 0.03 + seed) * m.xz;
+  m.xz = spin * m.xz;
+  vec3 lm = lig;
+  lm.xz = spin * lm.xz;
+  vec3 rm = rd;
+  rm.xz = spin * rm.xz;
   vec3 q = m * 1.6 + seed * 3.1;
   vec3 w = vec3(fbm3(q * 0.9 + 11.0), fbm3(q * 0.9 + 23.0), fbm3(q * 0.9 + 37.0)) - 0.5;
-  float h = fbm6(q + w * 0.9);
+  float h = earthH(q, w);
   float sea = 0.5;
   float land = smoothstep(sea, sea + 0.008, h);
   float elev = clamp((h - sea) / 0.22, 0.0, 1.0);
@@ -424,6 +489,24 @@ vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
   float lat = abs(m.y);
   float ridge = 1.0 - abs(noise3(q * 5.0 + w * 2.0) * 2.0 - 1.0);
   ridge = pow(ridge, 4.0) * smoothstep(0.15, 0.6, elev);
+
+  vec3 nm = m;
+  float terrShadow = 1.0;
+#if EARTH_RELIEF
+  // Normal do terreno por diferença finita da altura (só em terra; o mar fica liso).
+  vec3 t1 = normalize(cross(m, vec3(0.0, 1.0, 0.0) + vec3(1e-3)));
+  vec3 t2 = cross(m, t1);
+  float ee = 0.006;
+  float hx = earthH(q + t1 * ee * 1.6, w) + ridge * 0.0;
+  float hy = earthH(q + t2 * ee * 1.6, w);
+  float amp = 2.4 * land;
+  nm = normalize(m - (t1 * (hx - h) + t2 * (hy - h)) / ee * amp * 0.012);
+  // Sombra do relevo: o terreno logo na direção do sol está mais alto?
+  vec3 ls = normalize(lm - m * dot(lm, m));
+  float hs = earthH(q + ls * 0.03, w);
+  terrShadow = mix(1.0, 1.0 - smoothstep(0.0, 0.025, hs - h - 0.004), land * 0.75);
+#endif
+
   float desertBelt = smoothstep(0.12, 0.28, lat) * (1.0 - smoothstep(0.38, 0.5, lat));
   float dry = clamp(desertBelt * 1.3 * smoothstep(0.35, 0.65, noise3(q * 2.2 + 7.0)) + 0.15 * (noise3(q * 6.0) - 0.5), 0.0, 1.0);
   vec3 forest = mix(vec3(0.03, 0.09, 0.03), vec3(0.1, 0.16, 0.06), smoothstep(0.3, 0.7, lat));
@@ -431,56 +514,73 @@ vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
   ground = mix(ground, vec3(0.28, 0.24, 0.2), ridge);
   ground = mix(ground, vec3(0.85, 0.87, 0.9), smoothstep(0.75, 0.95, elev + ridge * 0.4));
   ground *= 0.85 + 0.3 * noise3(q * 18.0);
+  // Rios e vales mais escuros: aprofunda a leitura do relevo.
+  ground *= 0.8 + 0.2 * smoothstep(0.0, 0.25, elev);
   vec3 ocean = mix(vec3(0.02, 0.13, 0.17), vec3(0.003, 0.018, 0.06), smoothstep(0.0, 0.5, depth));
   vec3 albedo = mix(ocean, ground, land);
   float ice = smoothstep(0.8, 0.88, lat + (noise3(q * 4.0) - 0.5) * 0.1);
   albedo = mix(albedo, vec3(0.88, 0.92, 0.96), ice);
 
-  vec3 cw = vec3(fbm3(m * 2.0 + vec3(t * 0.01, 0.0, seed)), fbm3(m * 2.0 + 9.0), 0.0) - 0.5;
-  float cloud = smoothstep(0.52, 0.75, fbm6(m * 2.6 + cw * 1.6 + seed));
+  // Nuvens numa casca acima do chão: perto da borda elas se deslocam (paralaxe).
+  float ndv0 = max(dot(m, -rm), 0.05);
+  vec3 mc = normalize(m - rm * 0.012 / ndv0);
+  float cloud = earthCloud(mc, t, seed);
+  // Uma amostra só na direção do sol serve para duas coisas: sombra no chão e volume da nuvem.
+  vec3 toSun = normalize(lm - m * dot(lm, m));
+  float cloudSun = earthCloud(normalize(m + toSun * 0.035), t, seed);
+  float cloudShadow = 1.0 - cloudSun * 0.75;
 
-  float ndl = dot(n, lig);
-  float dif = max(ndl, 0.0);
-  float ndv = max(dot(n, -rd), 0.0);
-  vec3 col = albedo * (dif * 1.35 + 0.012);
-  vec3 hv = normalize(lig - rd);
-  float sp = pow(max(dot(n, hv), 0.0), 90.0) * 1.2 + pow(max(dot(n, hv), 0.0), 12.0) * 0.08;
-  col += vec3(1.0, 0.93, 0.82) * sp * (1.0 - land) * (1.0 - ice) * dif;
-  col *= 1.0 - cloud * 0.4;
-  col = mix(col, vec3(0.96, 0.97, 1.0) * (dif * 1.15 + 0.01), cloud * 0.9);
-  float night = smoothstep(0.05, -0.2, ndl);
+  float ndl = dot(nm, lm);
+  float ndlS = dot(m, lm);
+  float dif = max(ndl, 0.0) * smoothstep(-0.05, 0.12, ndlS);
+  float ndv = max(dot(m, -rm), 0.0);
+  vec3 col = albedo * (dif * 1.35 * terrShadow * cloudShadow + 0.012);
+  vec3 hv = normalize(lm - rm);
+  float sp = pow(max(dot(m, hv), 0.0), 90.0) * 1.2 + pow(max(dot(m, hv), 0.0), 12.0) * 0.08;
+  col += vec3(1.0, 0.93, 0.82) * sp * (1.0 - land) * (1.0 - ice) * max(ndlS, 0.0) * cloudShadow;
+
+  // Volume da nuvem: mais clara onde fica mais fina para o lado do sol, base mais escura.
+  float thick = clamp(0.55 + (cloud - cloudSun) * 1.4, 0.15, 1.2);
+  float difC = max(ndlS, 0.0);
+  vec3 cloudCol = vec3(0.96, 0.97, 1.0) * (difC * 1.2 * thick + 0.012) + vec3(1.0, 0.6, 0.35) * smoothstep(0.25, 0.0, ndlS) * difC * 0.6;
+  col = mix(col, cloudCol, cloud * 0.92);
+
+  float night = smoothstep(0.05, -0.2, ndlS);
   float city = smoothstep(0.66, 0.92, noise3(q * 42.0)) * smoothstep(0.45, 0.7, noise3(q * 6.0)) * land * (1.0 - ice) * (1.0 - cloud);
   col += vec3(1.0, 0.7, 0.35) * city * night * 0.9;
-  // Atmosfera.
-  float limb = pow(1.0 - ndv, 2.2);
-  vec3 sky = mix(vec3(1.0, 0.42, 0.15), vec3(0.28, 0.5, 1.0), smoothstep(-0.05, 0.35, ndl));
-  col = mix(col, sky * smoothstep(-0.25, 0.5, ndl), limb * 0.75);
   return col;
 }
 
-// Choque: a crosta se parte em placas (Voronoi) que se afastam e deixam o magma à vista,
-// mais quente perto do ponto de impacto, com uma onda correndo pela superfície.
-vec3 impactSurface(vec3 col, vec3 hit, vec3 n, vec3 cp, float impact, float seed) {
-  if (impact < 0.001) return col;
-  float d = length(hit - cp);
-  float front = impact * 7.0;
-  float inside = 1.0 - smoothstep(front * 0.5, front, d);
-  float heat = exp(-d * 0.7) * impact;
-  float gap = 0.015 + 0.09 * heat + 0.03 * impact;
-  float e1 = crack3(n * 3.0 + seed);
-  float e2 = crack3(n * 7.5 - seed);
-  float plates = smoothstep(gap, gap * 0.3, e1) + smoothstep(gap * 0.6, gap * 0.15, e2) * 0.6;
-  float lip = smoothstep(gap * 2.5, gap, e1) * (1.0 - smoothstep(gap, gap * 0.3, e1));
-  col *= 1.0 - inside * (0.6 + 0.3 * heat);
-  col *= 1.0 - lip * inside * 0.5;
-  float temp = clamp(heat * 1.4, 0.0, 1.0);
-  vec3 magma = mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.45, 0.08), smoothstep(0.0, 0.6, temp));
-  magma = mix(magma, vec3(1.0, 0.82, 0.5), smoothstep(0.7, 1.0, temp));
-  col += magma * plates * inside * (0.9 + heat * 2.2);
-  col += vec3(1.0, 0.45, 0.12) * heat * heat * 1.4;
-  float wave = exp(-pow((d - front) * 3.5, 2.0)) * impact * (1.0 - impact);
-  col += vec3(1.0, 0.7, 0.4) * wave * 0.7;
-  return col;
+// Atmosfera em volume: integra a densidade (que cai com a altura) ao longo do raio dentro de
+// uma casca em volta do planeta. Dá a faixa azul fina por fora da borda e o laranja no terminador.
+vec3 atmosphere(vec3 ro, vec3 rd, vec3 c, float R, vec3 lig, float tSurf, out float trans) {
+  trans = 1.0;
+  float Ra = R * 1.07;
+  vec3 oc = ro - c;
+  float b = dot(oc, rd);
+  float h = b * b - dot(oc, oc) + Ra * Ra;
+  if (h < 0.0) return vec3(0.0);
+  float t0 = max(-b - sqrt(h), 0.0);
+  float t1 = min(-b + sqrt(h), tSurf);
+  if (t1 <= t0) return vec3(0.0);
+  float ds = (t1 - t0) / 6.0;
+  vec3 acc = vec3(0.0);
+  float od = 0.0;
+  for (int i = 0; i < 6; i++) {
+    vec3 p = oc + rd * (t0 + ds * (float(i) + 0.5));
+    float r = length(p);
+    float hgt = max(r - R, 0.0) / (Ra - R);
+    float dens = exp(-hgt * 4.0);
+    float sun = dot(p / r, lig);
+    float lit = smoothstep(-0.25, 0.3, sun);
+    vec3 tint = mix(vec3(1.0, 0.38, 0.12), vec3(0.3, 0.55, 1.0), smoothstep(-0.05, 0.35, sun));
+    acc += tint * lit * dens * ds * exp(-od * 0.6);
+    od += dens * ds / R;
+  }
+  float mu = dot(rd, lig);
+  float phase = 0.75 + 0.6 * mu * mu;
+  trans = exp(-od * 1.2);
+  return acc * phase * 3.2 / R;
 }
 
 // Cor de algo incandescente pela temperatura (0 frio, 1 muito quente).
@@ -490,24 +590,68 @@ vec3 heatColor(float t) {
   return mix(c, vec3(1.0, 0.86, 0.6), smoothstep(0.7, 1.0, t));
 }
 
+// Choque: a crosta se parte em placas (Voronoi) que se afastam e deixam o magma à vista,
+// mais quente perto do ponto de impacto, com uma onda correndo pela superfície.
+vec3 impactSurface(vec3 col, vec3 hit, vec3 n, vec3 cp, float impact, float seed) {
+  if (impact < 0.001) return col;
+  float d = length(hit - cp);
+  float front = impact * 4.2;
+  float inside = 1.0 - smoothstep(front * 0.5, front, d);
+  float heat = exp(-d * 0.7) * impact;
+  float gap = 0.015 + 0.09 * heat + 0.03 * impact;
+  vec3 wq = (vec3(noise3(n * 4.0 + seed), noise3(n * 4.0 + 7.0), noise3(n * 4.0 - 3.0)) - 0.5) * 0.6;
+  float e1 = crack3(n * 3.0 + seed + wq) + (noise3(n * 20.0) - 0.5) * 0.04;
+  float e2 = crack3(n * 7.5 - seed + wq * 2.0);
+  float plates = smoothstep(gap, gap * 0.3, e1) + smoothstep(gap * 0.6, gap * 0.15, e2) * 0.6;
+  float lip = smoothstep(gap * 2.5, gap, e1) * (1.0 - smoothstep(gap, gap * 0.3, e1));
+  col *= 1.0 - inside * (0.6 + 0.3 * heat);
+  col *= 1.0 - lip * inside * 0.5;
+  float temp = clamp(heat * 1.4, 0.0, 1.0);
+  vec3 magma = mix(vec3(0.55, 0.06, 0.01), vec3(1.0, 0.45, 0.08), smoothstep(0.0, 0.6, temp));
+  magma = mix(magma, vec3(1.0, 0.82, 0.5), smoothstep(0.7, 1.0, temp));
+  col += magma * plates * inside * inside * (0.6 + heat * 2.4);
+  col += heatColor(0.6 + 0.4 * fbm3(hit * 2.0 + impact)) * heat * heat * (0.5 + 0.7 * fbm3(hit * 4.0 - impact * 2.0));
+  float wave = exp(-pow((d - front) * 3.5, 2.0)) * impact * (1.0 - impact);
+  col += vec3(1.0, 0.7, 0.4) * wave * 0.7;
+  return col;
+}
+
 // Mundo bélico com geometria de verdade (campo de altura em volta de uma esfera):
 // placas de crosta com espessura, fendas fundas e ouro em fragmentos lá dentro.
 float belicoCut(vec3 n) {
   vec3 q = n * 1.6;
-  // Poucas fendas grandes e fundas (onde fica o ouro) e rachaduras finas só em algumas regiões.
+  // Poucas fendas grandes e fundas (onde fica o ouro).
   float big = abs(fbm3(q * 0.7 + vec3(uTime * 0.008, 0.0, 0.0)) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.012 * noise3(q * 13.0);
   float deep = smoothstep(w, w * 0.3, big);
-  float e = crack3(q * 1.9);
-  float region = smoothstep(0.45, 0.7, noise3(q * 1.2 + 3.0));
-  float seam = smoothstep(0.05, 0.012, e + (noise3(q * 9.0) - 0.5) * 0.03) * region;
-  float chips = noise3(q * 7.0) * 0.5 + noise3(q * 15.0) * 0.2;
-  return max(deep, seam * 0.14) + chips * 0.035;
+  // Placas: cada uma numa altura, separadas por sulcos em V (dão espessura às bordas).
+  vec2 pc = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3);
+  float groove = smoothstep(0.06, 0.0, pc.x);
+  float plate = pc.y * 0.07 * smoothstep(0.0, 0.08, pc.x);
+  // Lascas: buracos rasos e bordas quebradas, mais fortes perto dos sulcos.
+  float pit = smoothstep(0.62, 0.9, noise3(q * 11.0)) * 0.05;
+  float chips = (abs(noise3(q * 5.0) - 0.5) * 0.05 + noise3(q * 19.0) * 0.015) * (1.0 + groove * 3.0);
+  return max(deep, groove * 0.36 + plate) + chips + pit;
 }
 
 float belicoSdf(vec3 p, float Rb) {
   float r = length(p);
-  return r - (Rb - belicoCut(p / r) * Rb * 0.16);
+  return r - (Rb - belicoCut(p / r) * Rb * 0.17);
+}
+
+// Sombra do próprio relevo: anda do ponto em direção à luz e vê o quanto raspa no terreno.
+float belicoShadow(vec3 p, vec3 l, float Rb) {
+  float res = 1.0;
+#if SHADOW_STEPS > 0
+  float t = 0.012 * Rb;
+  for (int i = 0; i < SHADOW_STEPS; i++) {
+    float d = belicoSdf(p + l * t, Rb);
+    res = min(res, 10.0 * d / t);
+    t += clamp(d, 0.008 * Rb, 0.06 * Rb);
+    if (res < 0.02 || t > 0.5 * Rb) break;
+  }
+#endif
+  return clamp(res, 0.0, 1.0);
 }
 
 vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
@@ -524,19 +668,22 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
     ao += (hgt - belicoSdf(p + nrm * hgt, Rb)) * sc;
     sc *= 0.6;
   }
-  ao = clamp(1.0 - ao * 3.2 / Rb, 0.0, 1.0);
-  ao *= 1.0 - smoothstep(0.3, 1.0, cut) * 0.65;
+  ao = clamp(1.0 - ao * 4.0 / Rb, 0.0, 1.0);
+  ao *= 1.0 - smoothstep(0.35, 1.0, cut) * 0.55;
 
   vec3 key = normalize(vec3(-0.55, 0.7, -0.45));
   vec3 fill = normalize(vec3(0.6, -0.25, -0.5));
   vec3 rimL = normalize(vec3(0.3, 0.35, 1.0));
   vec3 q = n0 * 1.6;
   // Textura de pedra áspera só na luz (normal com microrrelevo).
-  nrm = normalize(nrm + (vec3(noise3(q * 22.0), noise3(q * 22.0 + 4.0), noise3(q * 22.0 + 8.0)) - 0.5) * 0.22);
+  float shadow = belicoShadow(p + nrm * 0.004 * Rb, key, Rb);
+  nrm = normalize(nrm + (vec3(noise3(q * 26.0), noise3(q * 26.0 + 4.0), noise3(q * 26.0 + 8.0)) - 0.5) * 0.12);
   float ndv = max(dot(nrm, -rd), 0.0);
 
   // Fundo das fendas: ouro em fragmentos facetados, com brilho próprio.
-  float goldness = smoothstep(0.55, 0.85, cut);
+  vec2 seamId = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3);
+  float seamGold = smoothstep(0.03 + 0.02 * noise3(q * 9.0), 0.004, seamId.x);
+  float goldness = max(smoothstep(0.55, 0.85, cut), seamGold);
   vec3 cellId = floor(q * 44.0 + (noise3(q * 30.0) - 0.5) * 1.5);
   float facet = hash(cellId);
   vec3 fn = normalize(nrm + (vec3(hash(cellId + 1.3), hash(cellId + 2.7), hash(cellId + 4.1)) - 0.5) * 0.9);
@@ -546,20 +693,22 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   goldCol += gold * (0.25 + heat) * 0.9;
 
   // Pedra: branca, com manchas leves, luz de estúdio suave e borda acesa por trás.
-  vec3 stone = vec3(0.97, 0.96, 0.94) * (0.9 + 0.1 * fbm3(q * 4.0));
+  vec3 stone = vec3(1.0, 0.99, 0.97) * (0.92 + 0.08 * fbm3(q * 4.0)) * (0.94 + 0.06 * seamId.y);
   float dif = max(dot(nrm, key), 0.0);
   float wrap = dot(nrm, key) * 0.5 + 0.5;
-  vec3 stoneCol = stone * (dif * 1.1 + wrap * 0.4 + max(dot(nrm, fill), 0.0) * 0.25 + 0.16);
-  stoneCol += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-key, nrm), -rd), 0.0), 20.0) * 0.12;
+  vec3 stoneCol = stone * (dif * 1.5 * shadow + wrap * 0.6 * mix(0.65, 1.0, shadow) + max(dot(nrm, fill), 0.0) * 0.35 + 0.26);
+  stoneCol += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-key, nrm), -rd), 0.0), 20.0) * 0.12 * shadow;
 
   // Fios de ouro finos na superfície, como nas rachaduras pequenas da foto.
-  float hair = smoothstep(0.018, 0.0, crack3(q * 5.5 + 1.0)) * smoothstep(0.4, 0.75, noise3(q * 2.0 + 9.0));
+  float hair = smoothstep(0.014, 0.0, crack3(q * 4.0 + 1.0 + (noise3(q * 8.0) - 0.5) * 0.4)) * smoothstep(0.3, 0.7, noise3(q * 2.0 + 9.0));
   stoneCol = mix(stoneCol, gold * (0.5 + dif * 0.9) + gspec * 0.6, hair * 0.85);
-  vec3 col = mix(stoneCol, goldCol, goldness) * mix(0.35, 1.0, ao);
+  float fineDark = smoothstep(0.012, 0.0, crack3(q * 7.0 + 4.0 + (noise3(q * 10.0) - 0.5) * 0.5)) * smoothstep(0.35, 0.7, noise3(q * 3.0 - 2.0));
+  stoneCol *= 1.0 - fineDark * 0.45;
+  vec3 col = mix(stoneCol, goldCol, goldness) * mix(0.25, 1.0, ao);
   // O ouro lá dentro ilumina as paredes da fenda.
   col += vec3(1.0, 0.7, 0.3) * smoothstep(0.2, 0.6, cut) * (1.0 - goldness) * (0.12 + heat * 0.4);
   float rim = pow(1.0 - ndv, 3.0);
-  col += vec3(1.0, 0.95, 0.85) * rim * (0.35 + 0.5 * max(dot(nrm, rimL), 0.0));
+  col += vec3(1.0, 0.97, 0.92) * rim * (0.18 + 0.35 * max(dot(nrm, rimL), 0.0));
   return col;
 }
 
@@ -575,7 +724,7 @@ bool belicoHit(vec3 ro, vec3 rd, vec3 c, float Rb, out vec3 hp) {
     vec3 p = ro + rd * t - c;
     float d = belicoSdf(p, Rb);
     if (d < 0.002 * Rb) { hp = p; return true; }
-    t += max(d * 0.6, 0.004 * Rb);
+    t += max(d * 0.5, 0.003 * Rb);
     if (t > tEnd) return false;
   }
   hp = ro + rd * t - c;
@@ -651,10 +800,12 @@ vec3 sceneCollision(vec2 uv, float k) {
     float tB;
     bool hA = sphereHit(ro, rd, cA, R, tA);
     bool hB = sphereHit(ro, rd, cB, R, tB);
+    if (!hA) tA = 1e5;
+    if (!hB) tB = 1e5;
     vec3 planet = vec3(0.0);
     float cover = 0.0;
     if (hA || hB) {
-      bool useB = hB && (!hA || tB < tA);
+      bool useB = tB < tA;
       vec3 c = useB ? cB : cA;
       float seed = useB ? 1.7 : 0.0;
       float th = useB ? tB : tA;
@@ -662,15 +813,59 @@ vec3 sceneCollision(vec2 uv, float k) {
       vec3 n = normalize(hit - c);
       planet = earthWorld(n, rd, lig, uTime, seed);
       planet = impactSurface(planet, hit, n, mid, impact, seed);
-      // Névoa da própria atmosfera na outra Terra, vista do chão.
-      if (useB) planet = mix(planet, vec3(0.12, 0.25, 0.5) * 0.6, skyAmt * 0.25);
       cover = 1.0;
     }
-    float gA = length(cross(cA - ro, rd)) - R;
-    float gB = length(cross(cB - ro, rd)) - R;
-    float hb = dot(normalize(cB - ro), lig) * 0.5 + 0.5;
-    vec3 halo = vec3(0.3, 0.55, 1.0) * (exp(-max(gA, 0.0) * 6.0) * e + exp(-max(gB, 0.0) * 6.0) * hb) * 0.4;
-    col = mix(col + halo * (1.0 - cover), planet, cover) * (1.0 - gone);
+    col = mix(col, planet, cover);
+    // Atmosfera em volume das duas Terras (a de trás primeiro).
+    float trA;
+    float trB;
+    vec3 atA = atmosphere(ro, rd, cA, R, lig, tA, trA) * (1.0 - skyAmt * 0.85);
+    trA = mix(trA, 1.0, skyAmt * 0.85);
+    vec3 atB = atmosphere(ro, rd, cB, R, lig, tB, trB);
+    if (tB < tA) {
+      col = col * trA + atA;
+      col = col * trB + atB;
+    } else {
+      col = col * trB + atB;
+      col = col * trA + atA;
+    }
+    // Vista do chão: brilho de horizonte e chão escurecendo na distância (perspectiva aérea).
+    col += vec3(0.3, 0.48, 0.85) * exp(-abs(elevS) * 14.0) * skyAmt * 0.35;
+    col = mix(col, col * 0.45 + vec3(0.05, 0.09, 0.16), skyAmt * smoothstep(0.0, -0.08, elevS));
+    // Vista do chão, a outra Terra fica atrás do nosso próprio céu.
+    col = mix(col, col * 0.75 + vec3(0.12, 0.25, 0.5) * 0.25, skyAmt * 0.3 * cover);
+    col *= 1.0 - gone;
+    // A Terra que vem no céu fica um pouco fora de foco enquanto estamos no chão.
+    gCoc = max(gCoc, skyAmt * 0.35 * cover);
+  }
+
+  // Cortina de material ejetado: filamentos que saem do ponto de choque para os lados
+  // (perpendicular à rota entre as Terras), quentes na base e com fumaça escura na ponta.
+  float ejT = smoothstep(0.36, 0.62, k);
+  if (ejT > 0.001 && ejT < 0.999) {
+    vec3 sA = cA - ro;
+    vec3 sB = cB - ro;
+    vec2 pA = vec2(dot(sA, rt), dot(sA, up)) / max(dot(sA, fw), 0.1);
+    vec2 pB = vec2(dot(sB, rt), dot(sB, up)) / max(dot(sB, fw), 0.1);
+    vec2 ax = normalize(pB - pA + vec2(1e-4));
+    vec2 dir = dv / (dc + 1e-4);
+    float perp = abs(dir.x * ax.y - dir.y * ax.x);
+    float spread = pow(perp, 1.6) * 0.85 + 0.15;
+    float front = ejT * 1.9 * spread;
+    float lr = dc / max(front, 1e-3);
+    vec2 dir2 = rot(log(dc + 0.05) * 0.5 * (hash2(floor(dir * 5.0)) - 0.5)) * dir;
+    vec2 dk = dir2 * 9.0;
+    float fil = noise(dk + vec2(0.0, log(dc + 0.02) * 1.5 - ejT * 3.0)) * 0.65 + noise(dk * 2.3 + vec2(ejT * 2.0, log(dc + 0.02) * 3.0)) * 0.35;
+    // Mistura raios com nuvens de detritos em pedaços que crescem junto com a frente.
+    vec2 ep = dv / max(front, 1e-3);
+    float clump = noise(ep * 3.5 + 7.0) * 0.6 + noise(ep * 8.0 - ejT * 2.0) * 0.4;
+    fil = smoothstep(0.42, 0.85, clump * 0.72 + fil * 0.28);
+    float body = smoothstep(1.0, 0.45 + 0.3 * noise(dk * 0.7 + 3.0), lr) * smoothstep(0.0, 0.12, dc) * fil;
+    float temp = clamp((1.0 - lr) * 1.2 - ejT * 0.6, 0.0, 1.0);
+    float life = 1.0 - smoothstep(0.45, 0.95, ejT);
+    col = mix(col, col * 0.25, body * smoothstep(0.4, 0.9, lr) * 0.8 * life);
+    col += heatColor(temp) * body * (0.6 + 1.6 * temp) * life;
+    gCoc = max(gCoc, body * 0.2 * life);
   }
 
   // Anel incandescente com braço de detritos, onde as duas Terras viram uma coisa só.
@@ -699,11 +894,12 @@ vec3 sceneCollision(vec2 uv, float k) {
         float torus = exp(-(pow(r - Rt, 2.0) + hgt * hgt * 6.0) / (0.9 + Rt * 0.25));
         float phi = atan(pl.y, pl.x);
         float arm = pow(max(0.0, sin(phi - log(max(r, 0.2)) * 3.0)), 6.0) * exp(-hgt * hgt * 10.0) * smoothstep(Rt * 0.6, Rt * 1.1, r) * exp(-(r - Rt) * 0.35);
-        float detail = 0.45 + 0.9 * noise3(vec3(pl * 1.3, hgt * 2.0 + uTime * 0.1));
+        float nd = noise3(vec3(pl * 1.3, hgt * 2.0 + uTime * 0.1)) * 0.6 + noise3(vec3(pl * 3.7, hgt * 5.0 - uTime * 0.2)) * 0.3 + noise3(vec3(pl * 9.0, hgt * 9.0)) * 0.1;
+        float detail = 0.15 + 1.5 * smoothstep(0.3, 0.8, nd);
         float dens = (torus + arm * 0.8) * detail * syn;
-        float temp = (1.0 - cool) * (0.55 + 0.45 * exp(-abs(r - Rt) * 0.8)) * detail;
-        col += tr * heatColor(temp) * dens * st * 0.55;
-        tr *= exp(-dens * st * 0.35);
+        float temp = (1.0 - cool) * (0.4 + 0.6 * exp(-abs(r - Rt) * 0.9)) * smoothstep(0.35, 0.9, nd + 0.15);
+        col += tr * heatColor(temp) * dens * st * 0.5 * (0.25 + 1.4 * temp);
+        tr *= exp(-dens * st * (0.35 + 0.5 * (1.0 - temp)));
       }
       col *= mix(1.0, tr, syn);
     }
@@ -740,16 +936,16 @@ vec3 sceneCollision(vec2 uv, float k) {
       rr.xz = rot(uTime * 0.05) * rr.xz;
       vec3 st = belicoShade(rp, rr, Rb, 0.15 + glowHeat * 0.9);
       float ndv = max(dot(normalize(hp), -rd), 0.0);
-      st += heatColor(0.8) * pow(1.0 - ndv, 3.0) * glowHeat * 0.8;
+      st += heatColor(0.8) * pow(1.0 - ndv, 3.0) * glowHeat * glowHeat * 0.8;
       col = mix(col, st, smoothstep(0.0, 0.12, form));
     }
     float gS = length(cross(mid - ro, rd)) - Rb;
-    col += vec3(1.0, 0.82, 0.5) * exp(-max(gS, 0.0) * 3.0) * 0.25 * form * (1.0 - studio * 0.6);
+    col += vec3(1.0, 0.82, 0.5) * exp(-max(gS, 0.0) * 3.0) * 0.25 * form * (1.0 - studio * 0.85);
   }
 
   // Clarão curto e quente no auge, sem estourar a tela; no fim, o preto absoluto.
   float flash = smoothstep(0.455, 0.47, k) * (1.0 - smoothstep(0.47, 0.5, k));
-  col += heatColor(0.95) * flash * (0.08 + exp(-dc * 1.6) * 1.5);
+  col += heatColor(0.95) * flash * (0.05 + exp(-dc * 2.2) * 1.1);
   // Depois do clarão, um instante de quase escuro antes do anel acender.
   col *= 1.0 - 0.8 * smoothstep(0.49, 0.505, k) * (1.0 - smoothstep(0.505, 0.54, k));
   col *= 1.0 - fade;
@@ -784,7 +980,29 @@ float textFocus(float p) {
   return f;
 }
 
+// Poeira em três planos que passam em velocidades diferentes com a rolagem (paralaxe).
+// O plano mais perto é grande, suave e marcado para desfocar.
+vec3 dustLayer(vec2 uv, float p) {
+  vec3 c = vec3(0.0);
+  for (int L = 0; L < 3; L++) {
+    float fl = float(L);
+    vec2 q = uv * (2.2 + fl * 2.8) + vec2(uTime * 0.02 * (3.0 - fl), -p * (16.0 - fl * 5.0));
+    vec2 id = floor(q);
+    vec2 f = fract(q) - 0.5;
+    float h = hash2(id + fl * 17.0);
+    if (h > 0.84) {
+      vec2 o = (vec2(hash2(id + 3.1), hash2(id + 7.7)) - 0.5) * 0.7;
+      float size = mix(0.14, 0.035, fl * 0.5);
+      float a = smoothstep(size, 0.0, length(f - o)) * (0.55 + 0.45 * sin(uTime * 1.1 + h * 40.0));
+      c += vec3(1.0, 0.95, 0.88) * a * mix(0.07, 0.22, fl * 0.5);
+      if (L == 0) gCoc = max(gCoc, a);
+    }
+  }
+  return c;
+}
+
 void main() {
+  gCoc = 0.0;
   vec2 screen = gl_FragCoord.xy / uRes;
   vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
   bool wide = uRes.x > uRes.y * 1.1;
@@ -815,26 +1033,91 @@ void main() {
   float fromPrev = uP - (idx == 0 ? -1.0 : (idx == 1 ? B0 : (idx == 2 ? B1 : (idx == 3 ? B2 : B3))));
   if (fromPrev < BW) col += vec3(0.9, 0.8, 1.0) * smoothstep(BW, 0.0, fromPrev) * 0.35 * exp(-length(uv) * 1.5);
 
+  // Poeira por cima de tudo, menos no fechamento preto.
+  col += dustLayer(uv, uP) * (1.0 - smoothstep(0.92, 0.95, uP));
   col = 1.0 - exp(-col * 1.25);
-  float vig = smoothstep(1.3, 0.3, length((screen - 0.5) * vec2(uRes.x / uRes.y, 1.0)));
-  col *= mix(0.5, 1.0, vig);
 
   // Zona do texto fica escura e calma: à esquerda e embaixo no computador, embaixo no celular.
   float zone = wide
-    ? max(1.0 - smoothstep(0.3, 0.68, screen.x), smoothstep(0.42, 0.0, screen.y) * 0.85)
-    : 1.0 - smoothstep(0.3, 0.64, screen.y);
+    ? 1.0 - smoothstep(0.18, 0.62, length((screen - vec2(0.12, 0.3)) * vec2(1.0, 0.85)))
+    : 1.0 - smoothstep(0.25, 0.62, screen.y);
   col *= 1.0 - zone * focus * 0.94;
   col *= 1.0 - 0.12 * focus;
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = vec4(col, clamp(gCoc, 0.0, 1.0));
 }
 `
 }
 
 const TIERS = {
-  high: { bhSteps: 90, cubeSteps: 56, particles: 48, synSteps: 24, belicoSteps: 56, scale: 0.6, fps: 60 },
-  medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 16, belicoSteps: 40, scale: 0.42, fps: 30 },
-  low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, scale: 0.34, fps: 0 },
+  high: { bhSteps: 90, cubeSteps: 56, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, scale: 0.6, fps: 60 },
+  medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 40, shadowSteps: 8, relief: 1, scale: 0.42, fps: 30 },
+  low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, scale: 0.34, fps: 0 },
 }
+
+
+// Pós-processamento: brilho (bloom) em duas passadas de desfoque a 1/4 da resolução,
+// aberração cromática sutil, profundidade de campo, desfoque radial nas travessias,
+// vinheta e grão de filme.
+const BLUR_FRAG = `
+precision mediump float;
+uniform sampler2D uTex;
+uniform vec2 uOut;
+uniform vec2 uDir;
+uniform float uThreshold;
+vec3 pick(vec2 uv) {
+  vec3 c = texture2D(uTex, uv).rgb;
+  if (uThreshold > 0.0) c = max(c - uThreshold, 0.0) / (1.0 - uThreshold);
+  return c;
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / uOut;
+  vec3 s = pick(uv) * 0.227;
+  s += (pick(uv + uDir * 1.385) + pick(uv - uDir * 1.385)) * 0.316;
+  s += (pick(uv + uDir * 3.231) + pick(uv - uDir * 3.231)) * 0.07;
+  gl_FragColor = vec4(s, 1.0);
+}
+`
+
+const COMPOSITE_FRAG = `
+precision mediump float;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uTrans;
+uniform float uBloomAmt;
+uniform float uFx;
+float grain(vec2 p) {
+  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 d = uv - 0.5;
+  vec4 base = texture2D(uScene, uv);
+  vec2 off = d * (0.0025 + 0.012 * uTrans) * uFx;
+  vec3 col = vec3(texture2D(uScene, uv - off).r, base.g, texture2D(uScene, uv + off).b);
+  float coc = base.a;
+  if (coc > 0.02) {
+    vec3 acc = col;
+    vec2 r = vec2(uRes.y / uRes.x, 1.0) * coc * 0.012;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.785398;
+      acc += texture2D(uScene, uv + vec2(cos(a), sin(a)) * r).rgb;
+    }
+    col = mix(col, acc / 9.0, clamp(coc * 1.4, 0.0, 1.0));
+  }
+  if (uTrans > 0.02) {
+    vec3 acc = col;
+    for (int i = 1; i <= 6; i++) acc += texture2D(uScene, uv - d * uTrans * 0.035 * float(i)).rgb;
+    col = mix(col, acc / 7.0, uTrans);
+  }
+  col += texture2D(uBloom, uv).rgb * uBloomAmt;
+  float vig = smoothstep(1.25, 0.35, length(d * vec2(uRes.x / uRes.y, 1.0)));
+  col *= mix(0.45, 1.0, vig);
+  col += (grain(gl_FragCoord.xy + fract(uTime * 7.0) * 91.0) - 0.5) * 0.05 * uFx;
+  gl_FragColor = vec4(col, 1.0);
+}
+`
 
 function compile(gl, type, source) {
   const shader = gl.createShader(type)
@@ -853,6 +1136,7 @@ export function getFragmentSource(tier = 'high') {
 }
 
 export const VERTEX_SOURCE = VERTEX
+export const POST_SOURCES = { blur: BLUR_FRAG, composite: COMPOSITE_FRAG }
 
 export function createJourney(canvas, { tier = 'medium', animate = true, onFallback } = {}) {
   const gl = canvas.getContext('webgl', {
@@ -866,24 +1150,73 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
   if (!gl) throw new Error('webgl')
 
   const config = { ...(TIERS[tier] ?? TIERS.medium) }
-  const program = gl.createProgram()
-  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX))
-  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragmentSource(config)))
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('link')
-  gl.useProgram(program)
+
+  function makeProgram(fragment) {
+    const prog = gl.createProgram()
+    gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VERTEX))
+    gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fragment))
+    gl.bindAttribLocation(prog, 0, 'aPos')
+    gl.linkProgram(prog)
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link')
+    const u = {}
+    const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS)
+    for (let i = 0; i < count; i++) {
+      const name = gl.getActiveUniform(prog, i).name
+      u[name] = gl.getUniformLocation(prog, name)
+    }
+    return { prog, u }
+  }
+
+  const sceneP = makeProgram(fragmentSource(config))
+  let blurP = null
+  let compP = null
+  try {
+    blurP = makeProgram(BLUR_FRAG)
+    compP = makeProgram(COMPOSITE_FRAG)
+  } catch {
+    blurP = null
+  }
 
   const buffer = gl.createBuffer()
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-  const loc = gl.getAttribLocation(program, 'aPos')
-  gl.enableVertexAttribArray(loc)
-  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
+  gl.enableVertexAttribArray(0)
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 
-  const uRes = gl.getUniformLocation(program, 'uRes')
-  const uTime = gl.getUniformLocation(program, 'uTime')
-  const uP = gl.getUniformLocation(program, 'uP')
-  const uPointer = gl.getUniformLocation(program, 'uPointer')
+  function makeTarget() {
+    const tex = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    const fbo = gl.createFramebuffer()
+    return { tex, fbo, w: 0, h: 0 }
+  }
+  function sizeTarget(t, w, h) {
+    if (t.w === w && t.h === h) return true
+    t.w = w
+    t.h = h
+    gl.bindTexture(gl.TEXTURE_2D, t.tex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0)
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    return ok
+  }
+  let post = Boolean(blurP)
+  const sceneT = post ? makeTarget() : null
+  const bloomA = post ? makeTarget() : null
+  const bloomB = post ? makeTarget() : null
+  const fxAmount = tier === 'low' ? 0.6 : 1
+  const bloomAmount = tier === 'high' ? 0.9 : tier === 'medium' ? 0.8 : 0.6
+
+  function transitionAmount(p) {
+    let t = 0
+    for (const b of SCENE_BOUNDS) t = Math.max(t, 1 - Math.abs(p - b) / 0.025)
+    return Math.max(0, t)
+  }
 
   let scale = config.scale
   let raf = 0
@@ -904,7 +1237,21 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
       canvas.width = width
       canvas.height = height
     }
-    gl.viewport(0, 0, width, height)
+    if (post) {
+      const bw = Math.max(1, Math.round(width / 4))
+      const bh = Math.max(1, Math.round(height / 4))
+      post = sizeTarget(sceneT, width, height) && sizeTarget(bloomA, bw, bh) && sizeTarget(bloomB, bw, bh)
+    }
+  }
+
+  function blurPass(src, dst, dx, dy, threshold) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo)
+    gl.viewport(0, 0, dst.w, dst.h)
+    gl.bindTexture(gl.TEXTURE_2D, src.tex)
+    gl.uniform2f(blurP.u.uOut, dst.w, dst.h)
+    gl.uniform2f(blurP.u.uDir, dx, dy)
+    gl.uniform1f(blurP.u.uThreshold, threshold)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
   function draw(now) {
@@ -915,10 +1262,43 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
       pointer.x += (pointer.tx - pointer.x) * 0.05
       pointer.y += (pointer.ty - pointer.y) * 0.05
     }
-    gl.uniform2f(uRes, canvas.width, canvas.height)
-    gl.uniform1f(uTime, frozen ? 8 : (now - startTime) / 1000)
-    gl.uniform1f(uP, progress)
-    gl.uniform2f(uPointer, pointer.x, pointer.y)
+    const time = frozen ? 8 : (now - startTime) / 1000
+    const w = canvas.width
+    const h = canvas.height
+
+    gl.useProgram(sceneP.prog)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, post ? sceneT.fbo : null)
+    gl.viewport(0, 0, w, h)
+    gl.uniform2f(sceneP.u.uRes, w, h)
+    gl.uniform1f(sceneP.u.uTime, time)
+    gl.uniform1f(sceneP.u.uP, progress)
+    gl.uniform2f(sceneP.u.uPointer, pointer.x, pointer.y)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (!post) return
+
+    gl.useProgram(blurP.prog)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.uniform1i(blurP.u.uTex, 0)
+    blurPass(sceneT, bloomA, 1 / bloomA.w, 0, 0.55)
+    blurPass(bloomA, bloomB, 0, 1 / bloomB.h, 0)
+    blurPass(bloomB, bloomA, 2 / bloomA.w, 0, 0)
+    blurPass(bloomA, bloomB, 0, 2 / bloomB.h, 0)
+
+    gl.useProgram(compP.prog)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    gl.viewport(0, 0, w, h)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, sceneT.tex)
+    gl.uniform1i(compP.u.uScene, 0)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, bloomB.tex)
+    gl.uniform1i(compP.u.uBloom, 1)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.uniform2f(compP.u.uRes, w, h)
+    gl.uniform1f(compP.u.uTime, time)
+    gl.uniform1f(compP.u.uTrans, transitionAmount(progress))
+    gl.uniform1f(compP.u.uBloomAmt, bloomAmount)
+    gl.uniform1f(compP.u.uFx, fxAmount)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
