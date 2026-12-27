@@ -74,9 +74,9 @@ const CHAPTERS = [
     scene: 4,
     window: [0.03, 0.1, 0.22, 0.3],
     kicker: 'Capítulo 04 · Colisão',
-    title: 'Duas Terras,',
-    accent: 'um só céu.',
-    text: 'Mesmos oceanos, mesmos continentes, órbitas que nunca deveriam se cruzar. Quando elas se tocam, nada fica inteiro.',
+    title: 'Outra Terra',
+    accent: 'no nosso céu.',
+    text: 'Mesmos oceanos, mesmos continentes, crescendo a cada segundo numa rota que nunca deveria existir.',
   },
 ]
 
