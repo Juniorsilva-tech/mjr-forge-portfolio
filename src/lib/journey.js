@@ -4,7 +4,7 @@
 //   1. Dentro do cubo: corredor infinito de cubos de luz, girando.
 //   2. Buraco de minhoca: túnel em espiral com estrelas esticadas.
 //   3. Horizonte de eventos: buraco negro com lente gravitacional e disco de acreção.
-//   4. Colisão: dois mundos se chocam (um deles de pedra branca com fendas de ouro) e tudo apaga.
+//   4. Colisão: duas Terras se destroem; dos destroços nasce o mundo bélico (pedra e ouro) e tudo apaga.
 // O custo é controlado por resolução interna, passos do ray marching e FPS alvo.
 
 import { SCENE_BOUNDS } from './scenes.js'
@@ -16,7 +16,7 @@ attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 `
 
-function fragmentSource({ bhSteps, cubeSteps }) {
+function fragmentSource({ bhSteps, cubeSteps, particles }) {
   return `
 precision highp float;
 uniform vec2 uRes;
@@ -26,6 +26,7 @@ uniform vec2 uPointer;
 
 #define BH_STEPS ${bhSteps}
 #define CUBE_STEPS ${cubeSteps}
+#define PARTICLES ${particles}
 #define B0 ${SCENE_BOUNDS[0].toFixed(3)}
 #define B1 ${SCENE_BOUNDS[1].toFixed(3)}
 #define B2 ${SCENE_BOUNDS[2].toFixed(3)}
@@ -390,93 +391,177 @@ vec3 stoneWorld(vec3 n, vec3 rd, vec3 lig, float heat) {
   return col;
 }
 
-// O outro mundo: oceano violeta, nuvens e luzes de cidade no lado escuro.
-vec3 blueWorld(vec3 n, vec3 rd, vec3 lig, float t) {
+// Uma Terra: oceano com brilho do sol, continentes, gelo nos polos, nuvens, luzes de cidade
+// no lado da noite e atmosfera espalhando luz azul na borda.
+vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
   vec3 m = n;
-  m.xz = rot(t * 0.05) * m.xz;
-  vec3 q = m * 1.8;
+  m.xz = rot(t * 0.04 + seed) * m.xz;
+  vec3 q = m * 1.7 + seed * 3.1;
   float h = fbm3(q);
-  float land = smoothstep(0.5, 0.54, h);
-  float cloud = smoothstep(0.52, 0.8, fbm3(q * 1.8 + vec3(t * 0.02, 0.0, 0.0)));
-  float dif = max(dot(n, lig), 0.0);
-  vec3 base = mix(vec3(0.03, 0.05, 0.18), mix(vec3(0.24, 0.2, 0.5), vec3(0.45, 0.4, 0.7), smoothstep(0.55, 0.7, h)), land);
-  vec3 col = base * (dif * 1.25 + 0.03) + vec3(0.92, 0.94, 1.0) * cloud * (dif * 0.85 + 0.02);
-  col += vec3(1.0) * pow(max(dot(reflect(-lig, n), -rd), 0.0), 40.0) * (1.0 - land) * 0.5;
-  float city = step(0.8, noise3(q * 40.0)) * land * smoothstep(0.1, -0.25, dot(n, lig));
-  col += vec3(0.5, 0.85, 1.0) * city * 0.8;
-  float rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
-  col += vec3(0.35, 0.5, 1.0) * rim * (0.2 + dif * 0.9);
+  float land = smoothstep(0.5, 0.53, h);
+  float coast = smoothstep(0.42, 0.5, h) * (1.0 - land);
+  float lat = abs(m.y);
+  float dry = smoothstep(0.45, 0.7, noise3(q * 2.3 + 7.0)) * (1.0 - smoothstep(0.35, 0.6, lat));
+  vec3 ground = mix(vec3(0.07, 0.17, 0.05), vec3(0.42, 0.33, 0.19), dry);
+  ground = mix(ground, vec3(0.2, 0.18, 0.15), smoothstep(0.62, 0.75, h));
+  vec3 ocean = mix(vec3(0.004, 0.03, 0.11), vec3(0.02, 0.14, 0.26), coast);
+  vec3 albedo = mix(ocean, ground, land);
+  float ice = smoothstep(0.78, 0.86, lat + (noise3(q * 4.0) - 0.5) * 0.12);
+  albedo = mix(albedo, vec3(0.85, 0.9, 0.95), ice);
+  float cloud = smoothstep(0.5, 0.78, fbm3(m * 3.2 + vec3(t * 0.015, seed, 0.0)));
+
+  float ndl = dot(n, lig);
+  float dif = max(ndl, 0.0);
+  float ndv = max(dot(n, -rd), 0.0);
+  vec3 col = albedo * (dif * 1.3 + 0.015);
+  float glint = pow(max(dot(reflect(-lig, n), -rd), 0.0), 60.0) * (1.0 - land) * (1.0 - ice);
+  col += vec3(1.0, 0.92, 0.8) * glint * 0.9;
+  // Sombra das nuvens no chão e as nuvens por cima.
+  col *= 1.0 - cloud * 0.35;
+  col = mix(col, vec3(0.95, 0.96, 1.0) * (dif * 1.1 + 0.01), cloud * 0.85);
+  float night = smoothstep(0.05, -0.25, ndl);
+  float city = smoothstep(0.62, 0.9, noise3(q * 38.0)) * land * (1.0 - ice) * (1.0 - cloud);
+  col += vec3(1.0, 0.72, 0.38) * city * night * 0.7;
+  // Atmosfera: borda azul acesa do lado do sol, laranja no terminador.
+  float rim = pow(1.0 - ndv, 2.6);
+  float sunside = smoothstep(-0.3, 0.6, ndl);
+  col += mix(vec3(1.0, 0.45, 0.2), vec3(0.3, 0.55, 1.0), smoothstep(0.0, 0.4, ndl)) * rim * sunside * 0.9;
+  return col;
+}
+
+// Choque: crosta partida e magma a partir do ponto de impacto, com uma onda correndo pela superfície.
+vec3 impactSurface(vec3 col, vec3 hit, vec3 n, vec3 cp, float impact, float seed) {
+  if (impact < 0.001) return col;
+  float d = length(hit - cp);
+  float front = impact * 6.5;
+  float inside = 1.0 - smoothstep(front * 0.55, front, d);
+  float plates = smoothstep(0.07, 0.0, crack3(n * 3.2 + seed)) + smoothstep(0.05, 0.0, crack3(n * 8.0 - seed)) * 0.6;
+  float heat = exp(-d * 0.55) * impact;
+  col *= 1.0 - inside * 0.75;
+  vec3 magma = mix(vec3(0.9, 0.18, 0.02), vec3(1.0, 0.75, 0.35), clamp(heat * 1.5, 0.0, 1.0));
+  col += magma * plates * inside * (1.2 + heat * 5.0);
+  col += vec3(1.0, 0.55, 0.2) * heat * heat * 3.0;
+  float wave = exp(-pow((d - front) * 3.0, 2.0)) * impact * (1.0 - impact);
+  col += vec3(1.0, 0.85, 0.6) * wave * 2.5;
   return col;
 }
 
 vec3 sceneCollision(vec2 uv, float k) {
   bool wide = uRes.x > uRes.y * 1.1;
-  vec2 axis = wide ? normalize(vec2(1.0, 0.16)) : normalize(vec2(0.14, 1.0));
-  float approach = smoothstep(0.0, 0.6, k);
-  float D = mix(wide ? 8.6 : 7.0, 2.2, approach);
-  float RA = wide ? 2.7 : 2.4;
-  float RB = wide ? 3.1 : 2.7;
-  vec3 cB = vec3(axis * D, 13.0);
-  vec3 cA = vec3(-axis * D * 0.92, 13.0 + 0.6);
-  vec3 ro = vec3(uPointer * 0.25, mix(0.0, 2.5, approach));
+  float approach = smoothstep(0.0, 0.36, k);
+  float impact = smoothstep(0.3, 0.48, k);
+  float explode = smoothstep(0.44, 0.56, k);
+  float gone = smoothstep(0.48, 0.57, k);
+  float form = smoothstep(0.58, 0.78, k);
+  float fade = smoothstep(0.81, 0.86, k);
+
+  // Tremor da câmera no choque.
+  float shake = impact * (1.0 - smoothstep(0.55, 0.68, k));
+  uv += (vec2(noise(vec2(uTime * 23.0, 1.0)), noise(vec2(1.0, uTime * 19.0))) - 0.5) * 0.03 * shake;
+
+  vec2 axis = wide ? normalize(vec2(1.0, 0.12)) : normalize(vec2(0.12, 1.0));
+  float R = wide ? 2.9 : 2.5;
+  float D = mix(wide ? 9.0 : 7.4, 2.0, approach) - impact * 0.9;
+  vec3 cB = vec3(axis * D, 14.0);
+  vec3 cA = vec3(-axis * D, 14.0 + 0.4);
+  vec3 ro = vec3(uPointer * 0.25, mix(0.0, 2.0, approach));
   vec3 rd = normalize(vec3(uv, 1.7));
-  vec3 lig = normalize(vec3(-0.55, 0.6, -0.55));
-
-  // Contato: quando os mundos se tocam, o ouro vaza pelas fendas e uma onda de choque abre.
-  vec3 ab = cB - cA;
-  float gap = length(ab);
-  vec3 dirAB = ab / gap;
-  float contact = clamp((RA + RB - gap) / 1.6, 0.0, 1.0);
-  vec3 cp = 0.5 * ((cA + dirAB * RA) + (cB - dirAB * RB));
-
-  vec3 col = starField(rd) * (1.0 - 0.6 * contact);
-  float tA;
-  float tB;
-  bool hA = sphereHit(ro, rd, cA, RA, tA);
-  bool hB = sphereHit(ro, rd, cB, RB, tB);
-  if (hA || hB) {
-    bool useB = hB && (!hA || tB < tA);
-    float t = useB ? tB : tA;
-    vec3 hit = ro + rd * t;
-    float near = exp(-length(hit - cp) * 0.9) * contact;
-    if (useB) {
-      vec3 n = normalize(hit - cB);
-      n.xz = rot(uTime * 0.04) * n.xz;
-      col = stoneWorld(n, rd, lig, near * 4.0 + contact * 0.6);
-    } else {
-      vec3 n = normalize(hit - cA);
-      col = blueWorld(n, rd, lig, uTime);
-      // O choque racha o outro mundo também, com o mesmo ouro.
-      float crack = smoothstep(0.05, 0.0, crack3(n * 5.0)) * smoothstep(0.1, 0.5, near);
-      col = mix(col, vec3(1.0, 0.78, 0.36) * (1.0 + 3.0 * near), crack);
-    }
-    col += vec3(1.0, 0.8, 0.45) * near * near * 2.5;
-  } else {
-    // Halo de atmosfera em volta dos dois mundos.
-    float gA = length(cross(cA - ro, rd)) - RA;
-    float gB = length(cross(cB - ro, rd)) - RB;
-    col += vec3(0.35, 0.5, 1.0) * exp(-max(gA, 0.0) * 3.0) * 0.35;
-    col += vec3(1.0, 0.85, 0.55) * exp(-max(gB, 0.0) * 3.0) * 0.3;
-  }
-
+  vec3 lig = normalize(vec3(-0.5, 0.45, -0.7));
+  vec3 cp = 0.5 * (cA + cB);
   vec2 pc = cp.xy / (cp.z - ro.z) * 1.7;
   float dc = length(uv - pc);
-  col += vec3(1.0, 0.86, 0.55) * exp(-dc * 7.0) * contact * 3.0;
-  float ringR = contact * 1.4;
-  col += vec3(1.0, 0.9, 0.7) * exp(-pow((dc - ringR) * 12.0, 2.0)) * contact * (1.0 - contact) * 3.0;
 
-  // Estilhaços de ouro saindo do ponto de impacto.
-  float ang = atan(uv.y - pc.y, uv.x - pc.x) * 64.0 / 6.2831;
-  float lane = floor(ang);
-  float hl = hash2(vec2(lane, 7.0));
-  float travel = fract(hl + contact * 1.6);
-  float spark = exp(-pow((dc - travel * 1.6 * contact) * 40.0, 2.0)) * exp(-pow((fract(ang) - 0.5) * 6.0, 2.0));
-  col += mix(vec3(0.95, 0.93, 0.88), vec3(1.0, 0.8, 0.42), step(0.7, hl)) * spark * step(0.3, hl) * contact * 2.4;
+  vec3 col = starField(rd) * (1.0 - explode);
 
-  // Clarão branco-ouro e depois o corte para o preto absoluto.
-  float flash = smoothstep(0.64, 0.7, k) * (1.0 - smoothstep(0.7, 0.76, k));
-  col += vec3(1.0, 0.93, 0.78) * flash * 1.8;
-  col *= 1.0 - smoothstep(0.7, 0.8, k);
+  // As duas Terras, até se desfazerem na explosão.
+  if (gone < 0.999) {
+    float tA;
+    float tB;
+    bool hA = sphereHit(ro, rd, cA, R, tA);
+    bool hB = sphereHit(ro, rd, cB, R, tB);
+    vec3 planet = vec3(0.0);
+    float cover = 0.0;
+    if (hA || hB) {
+      bool useB = hB && (!hA || tB < tA);
+      vec3 c = useB ? cB : cA;
+      float seed = useB ? 1.7 : 0.0;
+      vec3 hit = ro + rd * (useB ? tB : tA);
+      vec3 n = normalize(hit - c);
+      planet = earthWorld(n, rd, lig, uTime, seed);
+      planet = impactSurface(planet, hit, n, cp, impact, seed);
+      cover = 1.0;
+    }
+    // Halo de atmosfera fora dos discos.
+    float gA = length(cross(cA - ro, rd)) - R;
+    float gB = length(cross(cB - ro, rd)) - R;
+    vec3 halo = vec3(0.25, 0.5, 1.0) * (exp(-max(gA, 0.0) * 4.0) + exp(-max(gB, 0.0) * 4.0)) * 0.35;
+    col = mix(col + halo, planet, cover) * (1.0 - gone);
+  }
+
+  // Bola de fogo: núcleo branco, laranja, vermelho e fumaça escura nas bordas.
+  float fr = explode * (wide ? 1.6 : 1.3) * (1.0 + 0.5 * gone);
+  float turb = fbm3(vec3(uv * 3.2, uTime * 0.35)) - 0.5;
+  float fd = dc + turb * fr * 0.55;
+  float core = smoothstep(fr, fr * 0.15, fd) * explode;
+  vec3 fire = mix(vec3(0.5, 0.06, 0.02), vec3(1.0, 0.5, 0.12), smoothstep(0.0, 0.5, core));
+  fire = mix(fire, vec3(1.0, 0.92, 0.78), smoothstep(0.75, 1.0, core));
+  float smoke = smoothstep(fr * 1.25, fr * 0.7, fd) * (1.0 - core);
+  float fireLife = 1.0 - smoothstep(0.53, 0.64, k);
+  col = mix(col, vec3(0.04, 0.025, 0.02), smoke * explode * 0.8 * (1.0 - smoothstep(0.62, 0.76, k)));
+  col += fire * core * 1.0 * fireLife;
+  col += vec3(1.0, 0.6, 0.3) * exp(-dc * 3.5) * impact * 1.1 * (1.0 - gone);
+
+  // Destroços: pedaços incandescentes saindo do impacto e depois girando de volta para o centro.
+  vec2 center = mix(pc, vec2(0.0), form);
+  float ej = smoothstep(0.36, 0.62, k);
+  for (int i = 0; i < PARTICLES; i++) {
+    float fi = float(i);
+    float a = hash2(vec2(fi, 3.0)) * 6.2831;
+    float sp = 0.4 + hash2(vec2(fi, 9.0)) * 1.6;
+    float r = ej * sp * (wide ? 1.4 : 1.1);
+    r = mix(r, 0.55 + 0.25 * hash2(vec2(fi, 5.0)), form);
+    a += form * (2.5 + sp) + uTime * 0.2 * form;
+    vec2 p = center + vec2(cos(a), sin(a)) * r;
+    float size = (0.004 + 0.01 * hash2(vec2(fi, 13.0))) * (1.0 + 0.5 * explode);
+    float g = size / (length(uv - p) + size * 0.4);
+    vec3 pc2 = mix(vec3(1.0, 0.45, 0.1), vec3(1.0, 0.82, 0.45), form);
+    col += pc2 * g * g * 0.35 * ej * (1.0 - fade);
+  }
+
+  // O mundo bélico se forma dos destroços: pedra branca rachada, ouro aceso nas fendas.
+  if (form > 0.001) {
+    float Rb = (wide ? 2.4 : 2.1) * form;
+    vec3 cS = vec3(0.0, 0.0, 14.0);
+    vec3 ro2 = vec3(uPointer * 0.25, 2.0);
+    float tS;
+    float glowHeat = 1.0 - smoothstep(0.7, 0.82, k);
+    if (sphereHit(ro2, rd, cS, Rb, tS)) {
+      vec3 hit = ro2 + rd * tS;
+      vec3 n = normalize(hit - cS);
+      n.xz = rot(uTime * 0.05) * n.xz;
+      vec3 sl = normalize(vec3(-0.6, 0.55, -0.6));
+      vec3 st = stoneWorld(n, rd, sl, 0.25 + glowHeat * 1.2);
+      // Ainda quente nas bordas enquanto termina de se juntar.
+      float ndv = max(dot(normalize(hit - cS), -rd), 0.0);
+      st += vec3(1.0, 0.6, 0.25) * pow(1.0 - ndv, 3.0) * glowHeat * 1.2;
+      col = mix(col, st, smoothstep(0.0, 0.15, form));
+    }
+    // Bloom dourado em volta e anel de poeira caindo nele.
+    float gS = length(cross(cS - ro2, rd)) - Rb;
+    col += vec3(1.0, 0.8, 0.45) * exp(-max(gS, 0.0) * 2.2) * 0.45 * form;
+    vec2 su = uv - vec2(0.0);
+    float sr = length(su);
+    vec2 dirv = su / max(sr, 1e-3);
+    dirv = rot(sr * 6.0 - uTime * 0.8) * dirv;
+    float swirl = noise3(vec3(dirv * 3.5, sr * 4.0));
+    float ringR = (Rb / 12.0) * 1.7 * 1.6;
+    col += vec3(1.0, 0.78, 0.42) * pow(swirl, 3.0) * exp(-pow((sr - ringR) * 6.0, 2.0)) * form * (1.0 - smoothstep(0.74, 0.82, k)) * 1.2;
+  }
+
+  // Clarão no auge da explosão e, no fim, o preto absoluto.
+  float flash = smoothstep(0.44, 0.5, k) * (1.0 - smoothstep(0.5, 0.6, k));
+  col += vec3(1.0, 0.9, 0.75) * flash * exp(-dc * 1.2) * 1.6;
+  col *= 1.0 - fade;
   return col;
 }
 
@@ -504,7 +589,7 @@ float textFocus(float p) {
   f = max(f, win(p, B0 + s1 * 0.06, B0 + s1 * 0.22, B0 + s1 * 0.72, B0 + s1 * 0.9));
   f = max(f, win(p, B1 + s2 * 0.06, B1 + s2 * 0.22, B1 + s2 * 0.72, B1 + s2 * 0.9));
   f = max(f, win(p, B2 + s3 * 0.06, B2 + s3 * 0.22, B2 + s3 * 0.72, B2 + s3 * 0.9));
-  f = max(f, win(p, B3 + s4 * 0.04, B3 + s4 * 0.14, B3 + s4 * 0.34, B3 + s4 * 0.46));
+  f = max(f, win(p, B3 + s4 * 0.03, B3 + s4 * 0.1, B3 + s4 * 0.22, B3 + s4 * 0.3));
   return f;
 }
 
@@ -555,9 +640,9 @@ void main() {
 }
 
 const TIERS = {
-  high: { bhSteps: 90, cubeSteps: 56, scale: 0.6, fps: 60 },
-  medium: { bhSteps: 60, cubeSteps: 40, scale: 0.42, fps: 30 },
-  low: { bhSteps: 44, cubeSteps: 30, scale: 0.34, fps: 0 },
+  high: { bhSteps: 90, cubeSteps: 56, particles: 48, scale: 0.6, fps: 60 },
+  medium: { bhSteps: 60, cubeSteps: 40, particles: 28, scale: 0.42, fps: 30 },
+  low: { bhSteps: 44, cubeSteps: 30, particles: 20, scale: 0.34, fps: 0 },
 }
 
 function compile(gl, type, source) {

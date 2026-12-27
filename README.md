@@ -11,12 +11,12 @@ Site pessoal de Junior Silva, desenvolvedor Front-end React. A rolagem conduz um
 
 | Progresso | Cena | Técnica |
 | --- | --- | --- |
-| 0 a 18% | Tesserato | Projeção 4D para 3D para 2D de um hipercubo, com pulsos de energia correndo pelas arestas |
-| 18 a 36% | Dentro do cubo | Ray marching de molduras de cubo repetidas no espaço, com brilho volumétrico |
-| 36 a 54% | Buraco de minhoca | Túnel em coordenadas polares com ruído em espiral |
-| 54 a 74% | Horizonte de eventos | Geodésicas que dobram a luz, disco de acreção volumétrico com rotação diferencial, Doppler relativístico, anel de fótons e partículas caindo |
-| 74 a 94% | Colisão | Dois mundos por interseção de esferas: um de luz, outro de pedra branca rachada com ouro (ruído e Voronoi 3D); o ouro vaza no choque, clarão e corte para o preto |
-| 94 a 100% | Fechamento | "Nada sobrevive." e "Apenas o que eu construo." em letras de pedra com ouro (textura gerada pelo mesmo shader e relevo com filtro SVG de luz) |
+| 0 a 15% | Tesserato | Projeção 4D para 3D para 2D de um hipercubo, com pulsos de energia correndo pelas arestas |
+| 15 a 30% | Dentro do cubo | Ray marching de molduras de cubo repetidas no espaço, com brilho volumétrico |
+| 30 a 45% | Buraco de minhoca | Túnel em coordenadas polares com ruído em espiral |
+| 45 a 62% | Horizonte de eventos | Geodésicas que dobram a luz, disco de acreção volumétrico com rotação diferencial, Doppler relativístico, anel de fótons e partículas caindo |
+| 62 a 95% | Colisão | Duas Terras (oceano com reflexo do sol, continentes, gelo, nuvens, luzes de cidade, atmosfera) se chocam: crosta partida com magma, onda de choque, tremor, bola de fogo, fumaça e destroços; dos destroços nasce o mundo bélico de pedra branca rachada com ouro (ruído e Voronoi 3D, oclusão nas fendas, ouro emitindo luz, bloom) e tudo apaga |
+| 95 a 100% | Fechamento | "Nada sobrevive." e "Apenas o que eu construo." em letras de pedra com ouro (textura gerada pelo mesmo shader e relevo com filtro SVG de luz) |
 
 Quando há texto na tela, a cena se afasta, sai de trás das letras e a área do texto escurece.
 

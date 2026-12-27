@@ -72,11 +72,11 @@ const CHAPTERS = [
   },
   {
     scene: 4,
-    window: [0.04, 0.14, 0.34, 0.46],
+    window: [0.03, 0.1, 0.22, 0.3],
     kicker: 'Capítulo 04 · Colisão',
-    title: 'Dois mundos,',
+    title: 'Duas Terras,',
     accent: 'um só céu.',
-    text: 'Um feito de luz, outro de pedra e ouro. Quando eles se tocam, só fica de pé o que foi bem construído.',
+    text: 'Mesmos oceanos, mesmos continentes, órbitas que nunca deveriam se cruzar. Quando elas se tocam, nada fica inteiro.',
   },
 ]
 
@@ -238,7 +238,7 @@ function Opening({ progress, motionOn }) {
       <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <p className="max-w-md text-base leading-7 text-paper2 sm:text-lg">
           Desenvolvedor Front-end React. Role para atravessar um cubo de quatro dimensões, um
-          buraco de minhoca, um buraco negro e ver dois mundos colidirem.
+          buraco de minhoca, um buraco negro e ver duas Terras colidirem.
         </p>
         <motion.p
           style={{ opacity: cueOpacity }}
@@ -316,13 +316,13 @@ function Shard({ char, index, progress, range }) {
 // Fechamento: depois da colisão tudo apaga e o mundo bélico fala, em pedra branca rachada com ouro.
 // Primeiro "Nada sobrevive." sozinho no preto; depois a segunda frase se monta com os estilhaços.
 function WarWorld({ progress, motionOn }) {
-  const veil = useRamp(progress, [0.93, 0.948], [0, 1])
-  const visibility = useTransform(progress, v => (v > 0.93 ? 'visible' : 'hidden'))
-  const firstOpacity = useRamp(progress, [0.94, 0.952], [0, 1])
-  const firstScale = useTransform(progress, [0.94, 0.965], [1.12, 1])
-  const secondRange = [0.955, 0.975]
+  const veil = useRamp(progress, [0.94, 0.952], [0, 1])
+  const visibility = useTransform(progress, v => (v > 0.94 ? 'visible' : 'hidden'))
+  const firstOpacity = useRamp(progress, [0.948, 0.958], [0, 1])
+  const firstScale = useTransform(progress, [0.948, 0.97], [1.12, 1])
+  const secondRange = [0.96, 0.978]
   const secondOpacity = useRamp(progress, secondRange, [0, 1])
-  const endOpacity = useRamp(progress, [0.975, 0.985], [0, 1])
+  const endOpacity = useRamp(progress, [0.978, 0.986], [0, 1])
   const second = 'Apenas o que eu construo.'
 
   return (
@@ -414,7 +414,7 @@ function Journey({ canvasRef, motionOn }) {
   })
 
   return (
-    <section id="viagem" ref={ref} className="relative h-[900vh]" aria-label="Viagem">
+    <section id="viagem" ref={ref} className="relative h-[1000vh]" aria-label="Viagem">
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         <div className="journey-scrim" aria-hidden="true" />
         <Opening progress={scrollYProgress} motionOn={motionOn} />

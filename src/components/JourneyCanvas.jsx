@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { SCENE_BOUNDS } from '../lib/scenes.js'
 
 // Depois do clarão da colisão a tela fica preta: vira a 'cena' 5 só para o pôster.
-const sceneOf = value => (value >= 0.94 ? 5 : SCENE_BOUNDS.filter(bound => value >= bound).length)
+const sceneOf = value => (value >= 0.95 ? 5 : SCENE_BOUNDS.filter(bound => value >= bound).length)
 
 // Canvas fixo da viagem. Mostra um pôster em CSS na hora e liga o WebGL
 // quando o navegador fica livre, para não atrasar o primeiro conteúdo.
