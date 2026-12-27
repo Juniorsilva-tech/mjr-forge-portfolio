@@ -17,7 +17,7 @@ attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 `
 
-function fragmentSource({ bhSteps, cubeSteps, particles, synSteps, belicoSteps, shadowSteps, relief }) {
+function fragmentSource({ bhSteps, cubeSteps, particles, synSteps, belicoSteps, shadowSteps, relief, terrainSteps }) {
   return `
 precision highp float;
 uniform vec2 uRes;
@@ -32,6 +32,7 @@ uniform vec2 uPointer;
 #define BELICO_STEPS ${belicoSteps}
 #define SHADOW_STEPS ${shadowSteps}
 #define EARTH_RELIEF ${relief}
+#define TERRAIN_STEPS ${terrainSteps}
 #define B0 ${SCENE_BOUNDS[0].toFixed(3)}
 #define B1 ${SCENE_BOUNDS[1].toFixed(3)}
 #define B2 ${SCENE_BOUNDS[2].toFixed(3)}
@@ -624,6 +625,9 @@ float belicoCut(vec3 n) {
   float big = abs(fbm3(q * 0.7 + vec3(uTime * 0.008, 0.0, 0.0)) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.012 * noise3(q * 13.0);
   float deep = smoothstep(w, w * 0.3, big);
+  // Fragmentos de ouro com geometria no fundo das fendas: células domadas que sobem do fundo.
+  float nug = crack3(q * 9.0 + 2.0);
+  deep -= deep * smoothstep(0.0, 0.35, nug) * 0.32;
   // Placas: cada uma numa altura, separadas por sulcos em V (dão espessura às bordas).
   vec2 pc = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3);
   float groove = smoothstep(0.06, 0.0, pc.x);
@@ -632,6 +636,13 @@ float belicoCut(vec3 n) {
   float pit = smoothstep(0.62, 0.9, noise3(q * 11.0)) * 0.05;
   float chips = (abs(noise3(q * 5.0) - 0.5) * 0.05 + noise3(q * 19.0) * 0.015) * (1.0 + groove * 3.0);
   return max(deep, groove * 0.36 + plate) + chips + pit;
+}
+
+float belicoDeep(vec3 n) {
+  vec3 q = n * 1.6;
+  float big = abs(fbm3(q * 0.7 + vec3(uTime * 0.008, 0.0, 0.0)) - 0.5);
+  float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.012 * noise3(q * 13.0);
+  return smoothstep(w, w * 0.3, big);
 }
 
 float belicoSdf(vec3 p, float Rb) {
@@ -683,7 +694,8 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   // Fundo das fendas: ouro em fragmentos facetados, com brilho próprio.
   vec2 seamId = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3);
   float seamGold = smoothstep(0.03 + 0.02 * noise3(q * 9.0), 0.004, seamId.x);
-  float goldness = max(smoothstep(0.55, 0.85, cut), seamGold);
+  float deepM = belicoDeep(n0);
+  float goldness = max(smoothstep(0.45, 0.8, deepM) * smoothstep(0.25, 0.5, cut), seamGold);
   vec3 cellId = floor(q * 44.0 + (noise3(q * 30.0) - 0.5) * 1.5);
   float facet = hash(cellId);
   vec3 fn = normalize(nrm + (vec3(hash(cellId + 1.3), hash(cellId + 2.7), hash(cellId + 4.1)) - 0.5) * 0.9);
@@ -720,15 +732,111 @@ bool belicoHit(vec3 ro, vec3 rd, vec3 c, float Rb, out vec3 hp) {
   if (h < 0.0) return false;
   float t = -b - sqrt(h);
   float tEnd = -b + sqrt(h);
+  float tPrevB = t;
   for (int i = 0; i < BELICO_STEPS; i++) {
     vec3 p = ro + rd * t - c;
     float d = belicoSdf(p, Rb);
-    if (d < 0.002 * Rb) { hp = p; return true; }
-    t += max(d * 0.5, 0.003 * Rb);
+    if (d < 0.0) {
+      // Refina entre o passo anterior e este: tira as estrias de ângulo rasante.
+      float lo = tPrevB;
+      float hi = t;
+      for (int j = 0; j < 6; j++) {
+        float mt = 0.5 * (lo + hi);
+        if (belicoSdf(ro + rd * mt - c, Rb) < 0.0) hi = mt; else lo = mt;
+      }
+      hp = ro + rd * (0.5 * (lo + hi)) - c;
+      return true;
+    }
+    tPrevB = t;
+    t += max(d * 0.5, 0.002 * Rb);
     if (t > tEnd) return false;
   }
   hp = ro + rd * t - c;
   return true;
+}
+
+// Chão da primeira Terra modelado por código: campo de altura com ruído "ridged"
+// (cristas de cordilheira), domínio distorcido para os vales não ficarem regulares,
+// e a curvatura do planeta (o horizonte cai de verdade).
+float terrainH(vec2 x) {
+  vec2 wv = vec2(noise(x * 0.6 + 3.1), noise(x * 0.6 - 7.4)) - 0.5;
+  x += wv * 1.6;
+  float h = 0.0;
+  float a = 0.55;
+  float prev = 1.0;
+  for (int i = 0; i < 6; i++) {
+    float n = 1.0 - abs(noise(x) * 2.0 - 1.0);
+    n = n * n;
+    h += a * n * prev;
+    prev = clamp(n * 1.6, 0.0, 1.0);
+    x = rot(0.6) * x * 2.05 + 1.3;
+    a *= 0.48;
+  }
+  // Planícies baixas entre as serras.
+  return h * smoothstep(0.15, 0.55, noise(x * 0.07 + 2.0) * 0.6 + 0.35);
+}
+
+vec3 terrainView(vec3 ro, vec3 rd, vec3 c, float R, vec3 up, vec3 lig, vec3 skyCol, out float hitT) {
+  vec3 tx = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
+  vec3 tz = cross(tx, up);
+  float S = 9.0;
+  float A = 0.06;
+  hitT = -1.0;
+  float t = 0.002;
+  float tPrev = t;
+  for (int i = 0; i < TERRAIN_STEPS; i++) {
+    vec3 p = ro + rd * t - c;
+    float hgt = length(p) - R;
+    vec2 xz = vec2(dot(p, tx), dot(p, tz)) * S;
+    float d = hgt - terrainH(xz) * A;
+    if (d < 0.0) { hitT = t; break; }
+    tPrev = t;
+    t += max(d * 0.4, 0.001 + t * 0.008);
+    if (t > 1.6) break;
+  }
+  if (hitT < 0.0) return vec3(0.0);
+  // Refina o ponto de contato entre o último passo fora e o primeiro dentro (sem degraus).
+  float lo = tPrev;
+  float hi = hitT;
+  for (int i = 0; i < 6; i++) {
+    float mt = 0.5 * (lo + hi);
+    vec3 p = ro + rd * mt - c;
+    vec2 xz = vec2(dot(p, tx), dot(p, tz)) * S;
+    if (length(p) - R - terrainH(xz) * A < 0.0) hi = mt; else lo = mt;
+  }
+  hitT = 0.5 * (lo + hi);
+  vec3 p = ro + rd * hitT - c;
+  vec2 xz = vec2(dot(p, tx), dot(p, tz)) * S;
+  float e = 0.02;
+  float h0 = terrainH(xz);
+  float hx = terrainH(xz + vec2(e, 0.0));
+  float hz = terrainH(xz + vec2(0.0, e));
+  vec3 upL = normalize(p);
+  vec3 n = normalize(upL - (tx * (hx - h0) + tz * (hz - h0)) / e * A * S);
+  // Sombra: anda em direção ao sol e vê se o relevo tampa.
+  float sh = 1.0;
+  float ts = 0.004;
+  for (int i = 0; i < 10; i++) {
+    vec3 q = p + lig * ts;
+    vec2 qx = vec2(dot(q, tx), dot(q, tz)) * S;
+    float dd = length(q) - R - terrainH(qx) * A;
+    sh = min(sh, 14.0 * dd / ts);
+    ts += max(dd, 0.006);
+    if (sh < 0.02) break;
+  }
+  sh = clamp(sh, 0.0, 1.0);
+  float slope = 1.0 - dot(n, upL);
+  vec3 grass = mix(vec3(0.05, 0.08, 0.035), vec3(0.11, 0.12, 0.06), noise(xz * 3.0));
+  vec3 rock = mix(vec3(0.16, 0.14, 0.12), vec3(0.3, 0.27, 0.24), noise(xz * 9.0));
+  vec3 alb = mix(grass, rock, smoothstep(0.08, 0.3, slope + h0 * 0.25));
+  alb = mix(alb, vec3(0.8, 0.83, 0.88), smoothstep(0.85, 1.0, h0 + (noise(xz * 6.0) - 0.5) * 0.15) * smoothstep(0.45, 0.2, slope));
+  float dif = max(dot(n, lig), 0.0) * sh;
+  float sky = 0.5 + 0.5 * dot(n, upL);
+  vec3 col = alb * (dif * vec3(1.25, 1.05, 0.85) * 1.4 + sky * vec3(0.1, 0.16, 0.28));
+  // Perspectiva aérea: longe, o chão some na cor do céu.
+  float fog = 1.0 - exp(-hitT * 2.4);
+  col = mix(col, skyCol, fog);
+  return col;
 }
 
 vec3 sceneCollision(vec2 uv, float k) {
@@ -839,6 +947,18 @@ vec3 sceneCollision(vec2 uv, float k) {
     gCoc = max(gCoc, skyAmt * 0.35 * cover);
   }
 
+  // Chão com relevo de verdade enquanto a câmera está na superfície.
+  if (skyAmt > 0.01) {
+    float tT;
+    vec3 horizon = vec3(0.16, 0.26, 0.48);
+    vec3 terr = terrainView(ro, rd, cA, R, n0, lig, horizon, tT);
+    if (tT > 0.0) {
+      col = mix(col, terr, skyAmt);
+      // Montanhas na frente ficam um pouco fora de foco.
+      gCoc = max(gCoc, skyAmt * smoothstep(0.08, 0.0, tT) * 0.5);
+    }
+  }
+
   // Cortina de material ejetado: filamentos que saem do ponto de choque para os lados
   // (perpendicular à rota entre as Terras), quentes na base e com fumaça escura na ponta.
   float ejT = smoothstep(0.36, 0.62, k);
@@ -905,20 +1025,45 @@ vec3 sceneCollision(vec2 uv, float k) {
     }
   }
 
-  // Destroços: estilhaços saindo do choque e, depois, chovendo de volta para o centro.
+  // Destroços em 3D: pedaços de rocha com volume, lançados do choque no plano
+  // perpendicular à rota; os mais perto passam grandes e fora de foco, e no fim
+  // voltam a orbitar o centro onde o mundo bélico se forma.
   float ej = smoothstep(0.38, 0.6, k);
-  for (int i = 0; i < PARTICLES; i++) {
-    float fi = float(i);
-    float a = hash2(vec2(fi, 3.0)) * 6.2831;
-    float sp = 0.35 + hash2(vec2(fi, 9.0)) * 1.7;
-    float r = ej * sp * 1.5;
-    r = mix(r, 0.12 + 0.2 * hash2(vec2(fi, 5.0)), form);
-    a += r * 1.2 + form * (3.0 + sp);
-    vec2 p = pc + vec2(cos(a), sin(a)) * r;
-    float size = 0.004 + 0.008 * hash2(vec2(fi, 13.0));
-    float g = size / (length(uv - p) + size * 0.5);
-    vec3 pcol = mix(heatColor(0.75 - 0.4 * ej), vec3(1.0, 0.82, 0.45), form);
-    col += pcol * g * g * 0.3 * ej * (1.0 - fade);
+  if (ej > 0.001) {
+    for (int i = 0; i < PARTICLES; i++) {
+      float fi = float(i);
+      vec3 hd = vec3(hash2(vec2(fi, 3.0)), hash2(vec2(fi, 9.0)), hash2(vec2(fi, 17.0))) - 0.5;
+      vec3 d3 = normalize(hd - dirAB * dot(hd, dirAB) * 0.8 + 1e-4);
+      float sp = 0.4 + hash2(vec2(fi, 5.0)) * 1.6;
+      vec3 P = mid + d3 * ej * sp * 6.5;
+      // Volta em órbita para o centro.
+      vec3 orb = mid + normalize(d3 + vec3(0.0, sin(fi) * 0.2, 0.0)) * (2.4 + hash2(vec2(fi, 21.0)) * 1.2);
+      orb = mid + vec3(rot(form * (2.0 + sp) + uTime * 0.1) * (orb - mid).xz, (orb - mid).y).xzy;
+      P = mix(P, orb, form);
+      vec3 v = P - ro;
+      float z = dot(v, fw);
+      if (z > 0.3) {
+        vec2 sp2 = vec2(dot(v, rt), dot(v, up)) / z * focal;
+        float rad = (0.06 + 0.2 * pow(hash2(vec2(fi, 13.0)), 2.0)) * focal / z;
+        vec2 qd = (uv - sp2) / rad;
+        // Contorno irregular: raio muda com o ângulo.
+        float ang = dot(normalize(qd + 1e-4), vec2(0.8, 0.6)) * 3.0 + fi;
+        float edge = 1.0 + 0.5 * (noise(vec2(ang, fi)) - 0.5) + 0.3 * (noise(qd * 2.5 + fi) - 0.5);
+        float l = length(qd);
+        if (l < edge) {
+          vec3 nr = normalize(vec3(qd / edge, sqrt(max(0.0, 1.0 - l * l / (edge * edge)))) + vec3(noise(qd * 5.0 + fi) - 0.5, noise(qd * 5.0 - fi) - 0.5, 0.0) * 0.6);
+          vec3 nw = normalize(nr.x * rt + nr.y * up - nr.z * fw);
+          vec3 toFire = normalize(mid - P);
+          float hot = 1.0 - smoothstep(0.0, 0.7, ej + form * 0.5);
+          vec3 rockC = vec3(0.09, 0.08, 0.075) * (max(dot(nw, lig), 0.0) * 1.4 + 0.08);
+          rockC += heatColor(0.7) * max(dot(nw, toFire), 0.0) * (0.25 + hot * 0.9) * (1.0 - form * 0.6);
+          rockC += heatColor(0.6 + hot * 0.3) * hot * smoothstep(0.6, 1.0, l / edge) * 0.8;
+          float a = smoothstep(edge, edge * 0.85, l) * (1.0 - fade);
+          col = mix(col, rockC, a);
+          gCoc = max(gCoc, a * smoothstep(6.0, 2.0, z) * 0.7);
+        }
+      }
+    }
   }
 
   // O mundo bélico se condensa no centro, com geometria de verdade e luz de estúdio.
@@ -1049,9 +1194,9 @@ void main() {
 }
 
 const TIERS = {
-  high: { bhSteps: 90, cubeSteps: 56, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, scale: 0.6, fps: 60 },
-  medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 40, shadowSteps: 8, relief: 1, scale: 0.42, fps: 30 },
-  low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, scale: 0.34, fps: 0 },
+  high: { bhSteps: 90, cubeSteps: 56, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, scale: 0.6, fps: 60 },
+  medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 40, shadowSteps: 8, relief: 1, terrainSteps: 32, scale: 0.42, fps: 30 },
+  low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, terrainSteps: 24, scale: 0.34, fps: 0 },
 }
 
 
