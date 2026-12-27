@@ -511,7 +511,7 @@ function Hero() {
       className="relative z-10 min-h-screen overflow-hidden px-5 pb-16 pt-24 sm:pt-28 lg:px-8"
       shellClassName="forge-scene-focus"
     >
-      <div className="forge-depth-stage relative z-10 mx-auto grid min-h-[calc(100vh-6.5rem)] max-w-[1500px] items-center gap-10 lg:min-h-[calc(100vh-7rem)] lg:grid-cols-[1.05fr_0.95fr] lg:gap-12">
+      <div className="forge-depth-stage relative z-10 mx-auto grid min-h-[calc(100vh-6.5rem)] max-w-[1500px] items-center gap-10 lg:min-h-[calc(100vh-7rem)] lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
         <Scene type="depth" className="relative z-10">
           <div className="relative z-10 max-w-[680px]">
             <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#c7a15a]/30 bg-[#c7a15a]/10 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#e6c88d] sm:text-xs">
@@ -522,7 +522,7 @@ function Hero() {
               Disponível para Front-end React Júnior e estágio
             </p>
 
-            <h1 className="font-[Syne] text-[clamp(2.4rem,5vw,5.4rem)] font-extrabold leading-[1.02] tracking-[-0.045em] text-[#f4efe7]">
+            <h1 className="max-w-[18ch] font-[Syne] text-[clamp(2.1rem,3.7vw,4.2rem)] font-bold leading-[1.04] tracking-[-0.04em] text-[#f4efe7]">
               Front-end React júnior que já entrega projeto <span className="text-[#c7a15a]">no ar</span>.
             </h1>
 
