@@ -165,7 +165,7 @@ function useMedia(query) {
 
 // Aparece entre a e b, fica até c e some até d, entrando e saindo em profundidade.
 function useWindow(progress, [a, b, c, d]) {
-  const opacity = useTransform(progress, [a, b, c, d], [0, 1, 1, 0])
+  const opacity = useTransform(progress, v => (v <= a || v >= d ? 0 : v < b ? (v - a) / (b - a) : v <= c ? 1 : (d - v) / (d - c)))
   const y = useTransform(progress, [a, b, c, d], [60, 0, 0, -60])
   const rotateX = useTransform(progress, [a, b, c, d], [-28, 0, 0, 22])
   const z = useTransform(progress, [a, b, c, d], [-240, 0, 0, 180])
@@ -238,7 +238,7 @@ function Opening({ progress, motionOn }) {
       <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <p className="max-w-md text-base leading-7 text-paper2 sm:text-lg">
           Desenvolvedor Front-end React. Role para atravessar um cubo de quatro dimensões, um
-          buraco de minhoca e chegar ao horizonte de eventos.
+          buraco de minhoca, um buraco negro e ver dois mundos colidirem.
         </p>
         <motion.p
           style={{ opacity: cueOpacity }}
@@ -279,6 +279,15 @@ function ChapterOverlay({ chapter, progress, motionOn }) {
   )
 }
 
+// Rampa calculada em JS. Para opacidade isso evita a aceleração por ScrollTimeline do
+// Framer Motion, que em alguns navegadores deixava camadas meio visíveis fora da hora.
+function useRamp(progress, [a, b], [from, to]) {
+  return useTransform(progress, v => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
+    return from + (to - from) * t
+  })
+}
+
 // Um pedaço de letra que vem dos destroços da colisão e encaixa no lugar.
 function Shard({ char, index, progress, range }) {
   const r1 = Math.sin(index * 12.9898) * 43758.5453
@@ -290,7 +299,7 @@ function Shard({ char, index, progress, range }) {
   const x = useTransform(progress, local, [`${rx * 60}vw`, '0vw'])
   const y = useTransform(progress, local, [`${ry * 45}vh`, '0vh'])
   const rotate = useTransform(progress, local, [rx * 160, 0])
-  const opacity = useTransform(progress, local, [0, 1])
+  const opacity = useRamp(progress, local, [0, 1])
 
   if (char === ' ') return <span className="inline-block w-[0.28em]" aria-hidden="true" />
   return (
@@ -307,13 +316,13 @@ function Shard({ char, index, progress, range }) {
 // Fechamento: depois da colisão tudo apaga e o mundo bélico fala, em pedra branca rachada com ouro.
 // Primeiro "Nada sobrevive." sozinho no preto; depois a segunda frase se monta com os estilhaços.
 function WarWorld({ progress, motionOn }) {
-  const veil = useTransform(progress, [0.925, 0.95], [0, 1])
+  const veil = useRamp(progress, [0.925, 0.95], [0, 1])
   const visibility = useTransform(progress, v => (v > 0.925 ? 'visible' : 'hidden'))
-  const firstOpacity = useTransform(progress, [0.945, 0.96], [0, 1])
+  const firstOpacity = useRamp(progress, [0.945, 0.96], [0, 1])
   const firstScale = useTransform(progress, [0.945, 0.975], [1.12, 1])
   const secondRange = [0.968, 0.988]
-  const secondOpacity = useTransform(progress, secondRange, [0, 1])
-  const endOpacity = useTransform(progress, [0.986, 0.996], [0, 1])
+  const secondOpacity = useRamp(progress, secondRange, [0, 1])
+  const endOpacity = useRamp(progress, [0.986, 0.996], [0, 1])
   const second = 'Apenas o que eu construo.'
 
   return (

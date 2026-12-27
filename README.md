@@ -1,8 +1,8 @@
 # Junior Silva
 
-**Uma experiência imersiva em WebGL: um cubo de quatro dimensões, um buraco de minhoca e o horizonte de eventos de um buraco negro.**
+**Uma experiência imersiva em WebGL: um cubo de quatro dimensões, um buraco de minhoca, o horizonte de eventos de um buraco negro e dois mundos colidindo.**
 
-Site pessoal de Junior Silva, desenvolvedor Front-end React. A rolagem conduz uma viagem em quatro cenas, renderizadas por um único shader em WebGL puro, sem biblioteca 3D.
+Site pessoal de Junior Silva, desenvolvedor Front-end React. A rolagem conduz uma viagem em cinco cenas, renderizadas por um único shader em WebGL puro, sem biblioteca 3D.
 
 - **Deploy:** https://mjr-forge-portfolio.vercel.app
 - **GitHub:** https://github.com/Juniorsilva-tech
@@ -11,10 +11,14 @@ Site pessoal de Junior Silva, desenvolvedor Front-end React. A rolagem conduz um
 
 | Progresso | Cena | Técnica |
 | --- | --- | --- |
-| 0 a 22% | Tesserato | Projeção 4D para 3D para 2D de um hipercubo, arestas com brilho por distância ao segmento |
-| 22 a 45% | Dentro do cubo | Ray marching de molduras de cubo repetidas no espaço, com brilho volumétrico |
-| 45 a 68% | Buraco de minhoca | Túnel em coordenadas polares com ruído em espiral |
-| 68 a 100% | Horizonte de eventos | Ray marching com curvatura da luz (lente gravitacional) e disco de acreção com rotação diferencial |
+| 0 a 18% | Tesserato | Projeção 4D para 3D para 2D de um hipercubo, com pulsos de energia correndo pelas arestas |
+| 18 a 36% | Dentro do cubo | Ray marching de molduras de cubo repetidas no espaço, com brilho volumétrico |
+| 36 a 54% | Buraco de minhoca | Túnel em coordenadas polares com ruído em espiral |
+| 54 a 74% | Horizonte de eventos | Geodésicas que dobram a luz, disco de acreção volumétrico com rotação diferencial, Doppler relativístico, anel de fótons e partículas caindo |
+| 74 a 94% | Colisão | Dois mundos por interseção de esferas: um de luz, outro de pedra branca rachada com ouro (ruído e Voronoi 3D); o ouro vaza no choque, clarão e corte para o preto |
+| 94 a 100% | Fechamento | "Nada sobrevive." e "Apenas o que eu construo." em letras de pedra com ouro (textura gerada pelo mesmo shader e relevo com filtro SVG de luz) |
+
+Quando há texto na tela, a cena se afasta, sai de trás das letras e a área do texto escurece.
 
 As travessias misturam as duas cenas e acendem um clarão perto da fronteira.
 
@@ -40,7 +44,7 @@ React, Vite, Tailwind CSS, Framer Motion e WebGL (GLSL ES 1.0).
 src/
   App.jsx                    textos, HUD, contato
   components/JourneyCanvas   canvas fixo e carregamento do WebGL
-  lib/journey.js             shader das quatro cenas
+  lib/journey.js             shader das cinco cenas
   lib/scenes.js              fronteiras das cenas
   lib/performance.js         níveis por aparelho
 public/
