@@ -17,9 +17,14 @@ attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 `
 
-function fragmentSource({ bhSteps, cubeSteps, particles, synSteps, belicoSteps, shadowSteps, relief, terrainSteps }) {
+function fragmentSource({ bhSteps, cubeSteps, particles, synSteps, belicoSteps, shadowSteps, relief, terrainSteps, terrainShadow }, bake = 0) {
   return `
 precision highp float;
+#define BAKE ${bake}
+#define TERRAIN_SHADOW ${terrainShadow}
+uniform sampler2D uBelicoTex;
+uniform sampler2D uTerrainTex;
+uniform sampler2D uBelicoDetail;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uP;
@@ -91,6 +96,38 @@ vec3 starField(vec3 d) {
   return col;
 }
 
+/* --------------------------------------- partículas da viagem ---- */
+
+// Campo de partículas voando em direção à câmera, em camadas de profundidade: as perto
+// esticam em rastro (como numa exposição longa) e as longe são só pontos.
+vec3 flyField(vec2 uv, float speed, float t, vec3 tintA, vec3 tintB) {
+  vec3 col = vec3(0.0);
+  for (int L = 0; L < 4; L++) {
+    float fl = float(L);
+    float depth = fract(fl * 0.25 + t * speed * 0.12);
+    float sc = mix(26.0, 2.2, depth);
+    float fadeIn = smoothstep(0.0, 0.25, depth) * smoothstep(1.0, 0.85, depth);
+    vec2 q = uv * sc + fl * 7.3;
+    vec2 id = floor(q);
+    vec2 f = fract(q) - 0.5;
+    float h = hash2(id + fl * 13.0);
+    if (h > 0.72) {
+      vec2 o = (vec2(hash2(id + 1.7), hash2(id + 4.1)) - 0.5) * 0.6;
+      vec2 d = f - o;
+      // Rastro na direção radial (de onde vem o movimento).
+      vec2 rad = normalize(uv + 1e-4);
+      float along = dot(d, rad);
+      float across = dot(d, vec2(-rad.y, rad.x));
+      float len = 0.02 + speed * depth * depth * 0.5;
+      float trail = smoothstep(0.035, 0.0, abs(across)) * smoothstep(len, 0.0, -along) * smoothstep(-0.02, 0.0, along + 0.02);
+      float dot0 = smoothstep(0.05, 0.0, length(d));
+      vec3 c = mix(tintA, tintB, hash2(id + 9.0));
+      col += c * (trail * 0.7 + dot0) * fadeIn * (0.15 + depth * 0.8);
+    }
+  }
+  return col;
+}
+
 /* ------------------------------------------------ 0. tesserato ---- */
 
 vec3 project4(vec4 v, float t, float camDist) {
@@ -120,11 +157,23 @@ vec3 sceneTesseract(vec2 uv, float k) {
   // Núcleo: uma luz respirando no centro do hipercubo, com névoa em volta.
   float breathe = 0.6 + 0.4 * sin(uTime * 1.3);
   col += vec3(1.0, 0.62, 0.3) * 0.05 * breathe * exp(-length(uv) * 6.0) * (1.0 + k * 3.0);
+  // Raios de luz saindo do núcleo, girando devagar (luz volumétrica).
+  vec2 rdir = normalize(uv + 1e-4);
+  float rays = noise(rot(uTime * 0.05) * rdir * 5.0 + vec2(0.0, uTime * 0.2)) * noise(rdir * 11.0 - uTime * 0.1);
+  col += vec3(0.55, 0.45, 1.0) * pow(rays, 2.0) * exp(-length(uv) * 2.2) * (0.25 + k * 0.5);
+  // A câmera avança: partículas passam por ela, cada vez mais rápido.
+  col += flyField(uv, 0.4 + k * k * 3.0, uTime, vec3(0.6, 0.7, 1.0), vec3(1.0, 0.7, 0.45)) * 0.8;
 
   for (int i = 0; i < 16; i++) {
     float fi = float(i);
     vec4 a = vec4(mod(fi, 2.0), mod(floor(fi / 2.0), 2.0), mod(floor(fi / 4.0), 2.0), floor(fi / 8.0)) * 2.0 - 1.0;
     vec3 pa = project4(a, t, camDist);
+    // Brilho nos vértices, como estrelas presas na estrutura.
+    if (pa.z > 0.12) {
+      float vd = length(uv - pa.xy);
+      float tw = 0.6 + 0.4 * sin(uTime * 3.0 + fi * 1.7);
+      col += vec3(1.0, 0.85, 0.7) * (0.0012 / (vd * vd + 0.0004)) * 0.02 * tw * clamp(3.2 / pa.z, 0.3, 2.5);
+    }
     for (int j = 0; j < 4; j++) {
       vec4 e = vec4(float(j == 0), float(j == 1), float(j == 2), float(j == 3));
       if (dot(a, e) < 0.0) {
@@ -177,16 +226,29 @@ vec3 sceneCube(vec2 uv, float k) {
     float d = sdBoxFrame(q, vec3(1.7, 1.7, 1.7), 0.025);
     vec3 tint = 0.5 + 0.5 * cos(6.2831 * (cell * 0.11 + vec3(0.55, 0.62, 0.78)));
     tint = mix(tint, vec3(1.0, 0.5, 0.2), step(0.85, fract(cell * 0.37)));
-    col += tint * 0.012 / (0.02 + d * d * 40.0) * exp(-t * 0.08);
+    // Rastros de luz correndo pelas arestas: faixas que andam ao longo da moldura.
+    float run = fract((q.x + q.y + q.z) * 0.35 - uTime * 0.9 + cell * 0.31);
+    float streakL = pow(smoothstep(0.0, 1.0, run), 18.0) * 2.5;
+    col += tint * (0.012 + 0.03 * streakL) / (0.02 + d * d * 40.0) * exp(-t * 0.08);
     t += max(d * 0.8, 0.04);
     if (t > 28.0) break;
   }
+  // Clarão em anel quando a câmera atravessa cada moldura.
+  float cross0 = fract(-ro.z / 4.0);
+  col += vec3(0.7, 0.75, 1.0) * exp(-cross0 * 12.0) * 0.25 * smoothstep(0.2, 1.0, length(uv));
+  // Partículas e poeira passando em velocidade.
+  col += flyField(uv, 1.4 + k * 2.0, uTime, vec3(0.6, 0.75, 1.0), vec3(1.0, 0.6, 0.3)) * 0.7;
+  // Névoa luminosa no fundo do corredor, dá profundidade.
+  col += vec3(0.25, 0.3, 0.7) * 0.06 * exp(-length(uv) * 3.0);
   return col * 0.9;
 }
 
 /* ------------------------------------------ 2. buraco de minhoca ---- */
 
 vec3 sceneWormhole(vec2 uv, float k) {
+  // Distorção: o espaço do túnel ondula (lente gravitacional viva).
+  vec2 wv = vec2(noise(uv * 3.0 + uTime * 0.4), noise(uv * 3.0 - uTime * 0.35 + 5.0)) - 0.5;
+  uv += wv * 0.06 * smoothstep(0.05, 0.6, length(uv));
   float r = length(uv) + 1e-4;
   float a = atan(uv.y, uv.x);
   float speed = uTime * 1.3 + k * 26.0;
@@ -200,6 +262,18 @@ vec3 sceneWormhole(vec2 uv, float k) {
   vec3 col = wall * streak * smoothstep(0.02, 0.5, r) + vec3(0.8, 0.9, 1.0) * lines * 0.8;
   float fog = smoothstep(0.0, 0.35, r);
   col *= fog;
+  // Anéis de energia vindo do fundo e passando pela câmera.
+  float ringZ = fract(z * 0.18);
+  float ringA = exp(-pow((ringZ - 0.5) * 26.0, 2.0)) * smoothstep(0.06, 0.4, r) * 1.6;
+  col += mix(vec3(0.5, 0.4, 1.0), vec3(1.0, 0.6, 0.3), fract(floor(z * 0.18) * 0.37)) * ringA * (0.6 + 0.6 * n);
+  // Faíscas girando em espiral pelas paredes.
+  vec2 sp = vec2(tw * 3.0, z * 2.0);
+  vec2 sid = floor(sp);
+  float sh = hash2(sid);
+  if (sh > 0.9) {
+    vec2 sf = fract(sp) - 0.5;
+    col += vec3(1.0, 0.75, 0.45) * smoothstep(0.12, 0.0, length(sf * vec2(1.0, 0.35))) * 1.2 * smoothstep(0.1, 0.5, r);
+  }
   // Estrelas passando em três profundidades: as perto correm mais e esticam mais.
   for (int L = 0; L < 3; L++) {
     float fl = float(L);
@@ -622,7 +696,7 @@ vec3 impactSurface(vec3 col, vec3 hit, vec3 n, vec3 cp, float impact, float seed
 float belicoCut(vec3 n) {
   vec3 q = n * 1.6;
   // Poucas fendas grandes e fundas (onde fica o ouro).
-  float big = abs(fbm3(q * 0.7 + vec3(uTime * 0.008, 0.0, 0.0)) - 0.5);
+  float big = abs(fbm3(q * 0.7) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.012 * noise3(q * 13.0);
   float deep = smoothstep(w, w * 0.3, big);
   // Fragmentos de ouro com geometria no fundo das fendas: células domadas que sobem do fundo.
@@ -640,14 +714,51 @@ float belicoCut(vec3 n) {
 
 float belicoDeep(vec3 n) {
   vec3 q = n * 1.6;
-  float big = abs(fbm3(q * 0.7 + vec3(uTime * 0.008, 0.0, 0.0)) - 0.5);
+  float big = abs(fbm3(q * 0.7) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.012 * noise3(q * 13.0);
   return smoothstep(w, w * 0.3, big);
 }
 
+// O relevo do bélico e do chão é pré-calculado uma vez numa textura (16 bits em dois canais);
+// o ray marching só lê a textura, em vez de recalcular Voronoi e ruído a cada passo.
+float unpack2(vec4 t) {
+  return (t.r + t.g / 255.0) * 1.5;
+}
+
+vec2 sphereUV(vec3 n) {
+  return vec2(atan(n.z, n.x) * 0.1591549 + 0.5, acos(clamp(n.y, -1.0, 1.0)) * 0.3183099);
+}
+
+float belicoCutFast(vec3 n) {
+#if BAKE == 0
+  return unpack2(texture2D(uBelicoTex, sphereUV(n)));
+#else
+  return belicoCut(n);
+#endif
+}
+
+// Linhas finas do bélico guardadas como distância (interpolam bem na textura):
+// x = sulco entre placas, y = fenda funda, z = fio de ouro, w = rachadura escura.
+vec4 belicoDetailRaw(vec3 n) {
+  vec3 q = n * 1.6;
+  float seam = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3).x;
+  float hairD = crack3(q * 4.0 + 1.0 + (noise3(q * 8.0) - 0.5) * 0.4);
+  float darkD = crack3(q * 7.0 + 4.0 + (noise3(q * 10.0) - 0.5) * 0.5);
+  return vec4(seam, belicoDeep(n), hairD, darkD);
+}
+
+vec4 belicoDetail(vec3 n) {
+#if BAKE == 0
+  vec4 t = texture2D(uBelicoDetail, sphereUV(n));
+  return vec4(t.x / 1.6, t.y, t.z / 1.6, t.w / 1.6);
+#else
+  return belicoDetailRaw(n);
+#endif
+}
+
 float belicoSdf(vec3 p, float Rb) {
   float r = length(p);
-  return r - (Rb - belicoCut(p / r) * Rb * 0.17);
+  return r - (Rb - belicoCutFast(p / r) * Rb * 0.17);
 }
 
 // Sombra do próprio relevo: anda do ponto em direção à luz e vê o quanto raspa no terreno.
@@ -667,7 +778,7 @@ float belicoShadow(vec3 p, vec3 l, float Rb) {
 
 vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   vec3 n0 = normalize(p);
-  float cut = belicoCut(n0);
+  float cut = belicoCutFast(n0);
   vec2 ee = vec2(0.012, -0.012) * Rb * 0.5;
   vec3 nrm = normalize(ee.xyy * belicoSdf(p + ee.xyy, Rb) + ee.yyx * belicoSdf(p + ee.yyx, Rb) +
                        ee.yxy * belicoSdf(p + ee.yxy, Rb) + ee.xxx * belicoSdf(p + ee.xxx, Rb));
@@ -692,9 +803,9 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   float ndv = max(dot(nrm, -rd), 0.0);
 
   // Fundo das fendas: ouro em fragmentos facetados, com brilho próprio.
-  vec2 seamId = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3);
-  float seamGold = smoothstep(0.03 + 0.02 * noise3(q * 9.0), 0.004, seamId.x);
-  float deepM = belicoDeep(n0);
+  vec4 det = belicoDetail(n0);
+  float seamGold = smoothstep(0.03 + 0.02 * noise3(q * 9.0), 0.004, det.x);
+  float deepM = det.y;
   float goldness = max(smoothstep(0.45, 0.8, deepM) * smoothstep(0.25, 0.5, cut), seamGold);
   vec3 cellId = floor(q * 44.0 + (noise3(q * 30.0) - 0.5) * 1.5);
   float facet = hash(cellId);
@@ -705,16 +816,16 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   goldCol += gold * (0.25 + heat) * 0.9;
 
   // Pedra: branca, com manchas leves, luz de estúdio suave e borda acesa por trás.
-  vec3 stone = vec3(1.0, 0.99, 0.97) * (0.92 + 0.08 * fbm3(q * 4.0)) * (0.94 + 0.06 * seamId.y);
+  vec3 stone = vec3(1.0, 0.99, 0.97) * (0.92 + 0.08 * fbm3(q * 4.0)) * (0.94 + 0.06 * noise3(q * 1.3));
   float dif = max(dot(nrm, key), 0.0);
   float wrap = dot(nrm, key) * 0.5 + 0.5;
   vec3 stoneCol = stone * (dif * 1.5 * shadow + wrap * 0.6 * mix(0.65, 1.0, shadow) + max(dot(nrm, fill), 0.0) * 0.35 + 0.26);
   stoneCol += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-key, nrm), -rd), 0.0), 20.0) * 0.12 * shadow;
 
   // Fios de ouro finos na superfície, como nas rachaduras pequenas da foto.
-  float hair = smoothstep(0.014, 0.0, crack3(q * 4.0 + 1.0 + (noise3(q * 8.0) - 0.5) * 0.4)) * smoothstep(0.3, 0.7, noise3(q * 2.0 + 9.0));
+  float hair = smoothstep(0.014, 0.0, det.z) * smoothstep(0.3, 0.7, noise3(q * 2.0 + 9.0));
   stoneCol = mix(stoneCol, gold * (0.5 + dif * 0.9) + gspec * 0.6, hair * 0.85);
-  float fineDark = smoothstep(0.012, 0.0, crack3(q * 7.0 + 4.0 + (noise3(q * 10.0) - 0.5) * 0.5)) * smoothstep(0.35, 0.7, noise3(q * 3.0 - 2.0));
+  float fineDark = smoothstep(0.012, 0.0, det.w) * smoothstep(0.35, 0.7, noise3(q * 3.0 - 2.0));
   stoneCol *= 1.0 - fineDark * 0.45;
   vec3 col = mix(stoneCol, goldCol, goldness) * mix(0.25, 1.0, ao);
   // O ouro lá dentro ilumina as paredes da fenda.
@@ -776,6 +887,14 @@ float terrainH(vec2 x) {
   return h * smoothstep(0.15, 0.55, noise(x * 0.07 + 2.0) * 0.6 + 0.35);
 }
 
+float terrainFast(vec2 x) {
+#if BAKE == 0
+  return unpack2(texture2D(uTerrainTex, x / 32.0 + 0.5));
+#else
+  return terrainH(x);
+#endif
+}
+
 vec3 terrainView(vec3 ro, vec3 rd, vec3 c, float R, vec3 up, vec3 lig, vec3 skyCol, out float hitT) {
   vec3 tx = normalize(cross(up, vec3(0.0, 0.0, 1.0)));
   vec3 tz = cross(tx, up);
@@ -788,7 +907,7 @@ vec3 terrainView(vec3 ro, vec3 rd, vec3 c, float R, vec3 up, vec3 lig, vec3 skyC
     vec3 p = ro + rd * t - c;
     float hgt = length(p) - R;
     vec2 xz = vec2(dot(p, tx), dot(p, tz)) * S;
-    float d = hgt - terrainH(xz) * A;
+    float d = hgt - terrainFast(xz) * A;
     if (d < 0.0) { hitT = t; break; }
     tPrev = t;
     t += max(d * 0.4, 0.001 + t * 0.008);
@@ -802,24 +921,35 @@ vec3 terrainView(vec3 ro, vec3 rd, vec3 c, float R, vec3 up, vec3 lig, vec3 skyC
     float mt = 0.5 * (lo + hi);
     vec3 p = ro + rd * mt - c;
     vec2 xz = vec2(dot(p, tx), dot(p, tz)) * S;
-    if (length(p) - R - terrainH(xz) * A < 0.0) hi = mt; else lo = mt;
+    if (length(p) - R - terrainFast(xz) * A < 0.0) hi = mt; else lo = mt;
   }
   hitT = 0.5 * (lo + hi);
   vec3 p = ro + rd * hitT - c;
   vec2 xz = vec2(dot(p, tx), dot(p, tz)) * S;
   float e = 0.02;
-  float h0 = terrainH(xz);
-  float hx = terrainH(xz + vec2(e, 0.0));
-  float hz = terrainH(xz + vec2(0.0, e));
+  // Perto: normal pela função completa (detalhe fino). Longe: só pela textura (LOD).
+  float h0;
+  float hx;
+  float hz;
+  if (hitT < 0.35) {
+    h0 = terrainH(xz);
+    hx = terrainH(xz + vec2(e, 0.0));
+    hz = terrainH(xz + vec2(0.0, e));
+  } else {
+    e = 0.06;
+    h0 = terrainFast(xz);
+    hx = terrainFast(xz + vec2(e, 0.0));
+    hz = terrainFast(xz + vec2(0.0, e));
+  }
   vec3 upL = normalize(p);
   vec3 n = normalize(upL - (tx * (hx - h0) + tz * (hz - h0)) / e * A * S);
   // Sombra: anda em direção ao sol e vê se o relevo tampa.
   float sh = 1.0;
   float ts = 0.004;
-  for (int i = 0; i < 10; i++) {
+  for (int i = 0; i < TERRAIN_SHADOW; i++) {
     vec3 q = p + lig * ts;
     vec2 qx = vec2(dot(q, tx), dot(q, tz)) * S;
-    float dd = length(q) - R - terrainH(qx) * A;
+    float dd = length(q) - R - terrainFast(qx) * A;
     sh = min(sh, 14.0 * dd / ts);
     ts += max(dd, 0.006);
     if (sh < 0.02) break;
@@ -848,7 +978,7 @@ vec3 sceneCollision(vec2 uv, float k) {
   float pull = smoothstep(0.16, 0.34, k);
   float impact = smoothstep(0.34, 0.5, k);
   float gone = smoothstep(0.46, 0.55, k);
-  float syn = smoothstep(0.44, 0.52, k) * (1.0 - smoothstep(0.68, 0.8, k));
+  float syn = smoothstep(0.44, 0.52, k) * (1.0 - smoothstep(0.64, 0.76, k));
   float form = smoothstep(0.58, 0.76, k);
   float fade = smoothstep(0.81, 0.86, k);
 
@@ -989,7 +1119,7 @@ vec3 sceneCollision(vec2 uv, float k) {
   }
 
   // Anel incandescente com braço de detritos, onde as duas Terras viram uma coisa só.
-  if (syn > 0.001) {
+  if (syn > 0.02) {
     vec3 N = normalize(vec3(-0.4, 1.0, 0.15));
     vec3 b1 = normalize(cross(N, vec3(0.0, 0.0, 1.0)));
     vec3 b2 = cross(N, b1);
@@ -1146,6 +1276,7 @@ vec3 dustLayer(vec2 uv, float p) {
   return c;
 }
 
+#if BAKE == 0
 void main() {
   gCoc = 0.0;
   vec2 screen = gl_FragCoord.xy / uRes;
@@ -1190,13 +1321,42 @@ void main() {
   col *= 1.0 - 0.12 * focus;
   gl_FragColor = vec4(col, clamp(gCoc, 0.0, 1.0));
 }
+#elif BAKE == 1
+// Pré-cálculo do relevo do bélico (mapa equirretangular da esfera).
+void main() {
+  vec2 st = gl_FragCoord.xy / uRes;
+  float lon = (st.x - 0.5) * 6.2831853;
+  float lat = st.y * 3.14159265;
+  vec3 n = vec3(cos(lon) * sin(lat), cos(lat), sin(lon) * sin(lat));
+  float v = clamp(belicoCut(n) / 1.5, 0.0, 0.9999);
+  float hi = floor(v * 255.0) / 255.0;
+  gl_FragColor = vec4(hi, fract(v * 255.0), 0.0, 1.0);
+}
+#elif BAKE == 3
+void main() {
+  vec2 st = gl_FragCoord.xy / uRes;
+  float lon = (st.x - 0.5) * 6.2831853;
+  float lat = st.y * 3.14159265;
+  vec3 n = vec3(cos(lon) * sin(lat), cos(lat), sin(lon) * sin(lat));
+  vec4 d = belicoDetailRaw(n);
+  gl_FragColor = clamp(vec4(d.x * 1.6, d.y, d.z * 1.6, d.w * 1.6), 0.0, 1.0);
+}
+#else
+// Pré-cálculo da altura do chão da Terra (quadrado de 32 x 32 unidades de ruído).
+void main() {
+  vec2 x = (gl_FragCoord.xy / uRes - 0.5) * 32.0;
+  float v = clamp(terrainH(x) / 1.5, 0.0, 0.9999);
+  float hi = floor(v * 255.0) / 255.0;
+  gl_FragColor = vec4(hi, fract(v * 255.0), 0.0, 1.0);
+}
+#endif
 `
 }
 
 const TIERS = {
-  high: { bhSteps: 90, cubeSteps: 56, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, scale: 0.6, fps: 60 },
-  medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 40, shadowSteps: 8, relief: 1, terrainSteps: 32, scale: 0.42, fps: 30 },
-  low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, terrainSteps: 24, scale: 0.34, fps: 0 },
+  high: { bhSteps: 90, cubeSteps: 56, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, terrainShadow: 10, scale: 0.6, fps: 60 },
+  medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 32, shadowSteps: 8, relief: 1, terrainSteps: 28, terrainShadow: 6, scale: 0.42, fps: 30 },
+  low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, terrainSteps: 24, terrainShadow: 4, scale: 0.34, fps: 0 },
 }
 
 
@@ -1276,24 +1436,21 @@ function compile(gl, type, source) {
   return shader
 }
 
-export function getFragmentSource(tier = 'high') {
-  return fragmentSource(TIERS[tier] ?? TIERS.high)
+export function getFragmentSource(tier = 'high', bake = 0) {
+  return fragmentSource(TIERS[tier] ?? TIERS.high, bake)
 }
 
 export const VERTEX_SOURCE = VERTEX
 export const POST_SOURCES = { blur: BLUR_FRAG, composite: COMPOSITE_FRAG }
 
-export function createJourney(canvas, { tier = 'medium', animate = true, onFallback } = {}) {
-  const gl = canvas.getContext('webgl', {
-    antialias: false,
-    alpha: false,
-    depth: false,
-    stencil: false,
-    powerPreference: 'default',
-    preserveDrawingBuffer: false,
-  })
-  if (!gl) throw new Error('webgl')
+function transitionAmount(p) {
+  let t = 0
+  for (const b of SCENE_BOUNDS) t = Math.max(t, 1 - Math.abs(p - b) / 0.025)
+  return Math.max(0, t)
+}
 
+// O renderizador em si: cena, pré-cálculo e pós. Usado pelo site e pelos testes fora do navegador.
+export function createRenderer(gl, tier = 'medium') {
   const config = { ...(TIERS[tier] ?? TIERS.medium) }
 
   function makeProgram(fragment) {
@@ -1312,7 +1469,7 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     return { prog, u }
   }
 
-  const sceneP = makeProgram(fragmentSource(config))
+  const sceneP = makeProgram(fragmentSource(config, 0))
   let blurP = null
   let compP = null
   try {
@@ -1328,12 +1485,12 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
   gl.enableVertexAttribArray(0)
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
 
-  function makeTarget() {
+  function makeTarget(repeatS = false) {
     const tex = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, tex)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, repeatS ? gl.REPEAT : gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     const fbo = gl.createFramebuffer()
     return { tex, fbo, w: 0, h: 0 }
@@ -1350,42 +1507,50 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     return ok
   }
+
+  // Texturas pré-calculadas: relevo do bélico (esfera) e do chão (quadrado).
+  const belicoT = makeTarget(true)
+  const terrainT = makeTarget()
+  const detailT = makeTarget(true)
+  const bakeSize = tier === 'high' ? 1024 : 512
+  let baked = false
+  function bake() {
+    if (baked) return
+    baked = true
+    for (const [target, mode, w, h] of [
+      [belicoT, 1, bakeSize * 2, bakeSize],
+      [terrainT, 2, bakeSize, bakeSize],
+      [detailT, 3, bakeSize * 2, bakeSize],
+    ]) {
+      sizeTarget(target, w, h)
+      const prog = makeProgram(fragmentSource(config, mode))
+      gl.useProgram(prog.prog)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo)
+      gl.viewport(0, 0, w, h)
+      gl.uniform2f(prog.u.uRes, w, h)
+      gl.uniform1f(prog.u.uTime, 0)
+      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.deleteProgram(prog.prog)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
   let post = Boolean(blurP)
   const sceneT = post ? makeTarget() : null
   const bloomA = post ? makeTarget() : null
   const bloomB = post ? makeTarget() : null
   const fxAmount = tier === 'low' ? 0.6 : 1
   const bloomAmount = tier === 'high' ? 0.9 : tier === 'medium' ? 0.8 : 0.6
+  let width = 1
+  let height = 1
 
-  function transitionAmount(p) {
-    let t = 0
-    for (const b of SCENE_BOUNDS) t = Math.max(t, 1 - Math.abs(p - b) / 0.025)
-    return Math.max(0, t)
-  }
-
-  let scale = config.scale
-  let raf = 0
-  let running = false
-  let lastFrame = 0
-  let progress = 0
-  let progressTarget = 0
-  let frozen = !animate || !config.fps
-  let pendingStatic = 0
-  const pointer = { x: 0, y: 0, tx: 0, ty: 0 }
-  const startTime = performance.now()
-  const frameTimes = []
-
-  function resize() {
-    const width = Math.max(1, Math.round(window.innerWidth * scale))
-    const height = Math.max(1, Math.round(window.innerHeight * scale))
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width
-      canvas.height = height
-    }
+  function resize(w, h) {
+    width = w
+    height = h
     if (post) {
-      const bw = Math.max(1, Math.round(width / 4))
-      const bh = Math.max(1, Math.round(height / 4))
-      post = sizeTarget(sceneT, width, height) && sizeTarget(bloomA, bw, bh) && sizeTarget(bloomB, bw, bh)
+      const bw = Math.max(1, Math.round(w / 4))
+      const bh = Math.max(1, Math.round(h / 4))
+      post = sizeTarget(sceneT, w, h) && sizeTarget(bloomA, bw, bh) && sizeTarget(bloomB, bw, bh)
     }
   }
 
@@ -1399,25 +1564,28 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
-  function draw(now) {
-    if (frozen) {
-      progress = progressTarget
-    } else {
-      progress += (progressTarget - progress) * 0.1
-      pointer.x += (pointer.tx - pointer.x) * 0.05
-      pointer.y += (pointer.ty - pointer.y) * 0.05
-    }
-    const time = frozen ? 8 : (now - startTime) / 1000
-    const w = canvas.width
-    const h = canvas.height
-
+  function draw(progress, time, px = 0, py = 0) {
+    // Só precisa das texturas quando a colisão está perto.
+    if (!baked && progress > SCENE_BOUNDS[2] - 0.05) bake()
+    const w = width
+    const h = height
     gl.useProgram(sceneP.prog)
     gl.bindFramebuffer(gl.FRAMEBUFFER, post ? sceneT.fbo : null)
     gl.viewport(0, 0, w, h)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, belicoT.tex)
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, terrainT.tex)
+    gl.activeTexture(gl.TEXTURE4)
+    gl.bindTexture(gl.TEXTURE_2D, detailT.tex)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.uniform1i(sceneP.u.uBelicoTex, 2)
+    gl.uniform1i(sceneP.u.uTerrainTex, 3)
+    gl.uniform1i(sceneP.u.uBelicoDetail, 4)
     gl.uniform2f(sceneP.u.uRes, w, h)
     gl.uniform1f(sceneP.u.uTime, time)
     gl.uniform1f(sceneP.u.uP, progress)
-    gl.uniform2f(sceneP.u.uPointer, pointer.x, pointer.y)
+    gl.uniform2f(sceneP.u.uPointer, px, py)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     if (!post) return
 
@@ -1447,6 +1615,55 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
+  return { config, resize, draw, bake }
+}
+
+export function createJourney(canvas, { tier = 'medium', animate = true, onFallback } = {}) {
+  const gl = canvas.getContext('webgl', {
+    antialias: false,
+    alpha: false,
+    depth: false,
+    stencil: false,
+    powerPreference: 'default',
+    preserveDrawingBuffer: false,
+  })
+  if (!gl) throw new Error('webgl')
+
+  const renderer = createRenderer(gl, tier)
+  const config = renderer.config
+  let scale = config.scale
+  let raf = 0
+  let running = false
+  let lastFrame = 0
+  let progress = 0
+  let progressTarget = 0
+  let frozen = !animate || !config.fps
+  let pendingStatic = 0
+  const pointer = { x: 0, y: 0, tx: 0, ty: 0 }
+  const startTime = performance.now()
+  const frameTimes = []
+
+  function resize() {
+    const width = Math.max(1, Math.round(window.innerWidth * scale))
+    const height = Math.max(1, Math.round(window.innerHeight * scale))
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width
+      canvas.height = height
+    }
+    renderer.resize(width, height)
+  }
+
+  function draw(now) {
+    if (frozen) {
+      progress = progressTarget
+    } else {
+      progress += (progressTarget - progress) * 0.1
+      pointer.x += (pointer.tx - pointer.x) * 0.05
+      pointer.y += (pointer.ty - pointer.y) * 0.05
+    }
+    renderer.draw(progress, frozen ? 8 : (now - startTime) / 1000, pointer.x, pointer.y)
+  }
+
   // Quadro parado: desenha só quando a rolagem muda (no máximo ~15 por segundo).
   function requestStatic() {
     if (pendingStatic) return
@@ -1456,21 +1673,33 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     }, 66)
   }
 
-  // Se o aparelho não aguenta, reduz a resolução; no limite, vira quadro parado.
+  // Se o aparelho não aguenta, reduz a resolução cedo e em passos maiores; no limite, vira
+  // quadro parado. Se sobra folga por bastante tempo, sobe um pouco de volta.
+  let calm = 0
   function adapt(delta) {
     frameTimes.push(delta)
-    if (frameTimes.length < 40) return
-    const avg = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length
+    if (frameTimes.length < 20) return
+    const sorted = [...frameTimes].sort((a, b) => a - b)
+    const typical = sorted[Math.floor(sorted.length * 0.75)]
     frameTimes.length = 0
-    if (avg > (1000 / config.fps) * 1.6) {
+    const budget = 1000 / config.fps
+    if (typical > budget * 1.25) {
+      calm = 0
       if (scale > 0.26) {
-        scale = Math.max(0.25, scale * 0.8)
+        scale = Math.max(0.25, scale * 0.75)
         resize()
       } else {
         stop()
         frozen = true
         draw(performance.now())
         onFallback?.('static')
+      }
+    } else if (typical < budget * 0.7 && scale < config.scale) {
+      calm += 1
+      if (calm >= 4) {
+        calm = 0
+        scale = Math.min(config.scale, scale * 1.15)
+        resize()
       }
     }
   }
