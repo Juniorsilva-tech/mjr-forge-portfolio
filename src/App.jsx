@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
 import BrandMark from './components/BrandMark.jsx'
 import BlackHoleBackground from './components/BlackHoleBackground.jsx'
 import GravityCursor from './components/GravityCursor.jsx'
@@ -13,137 +13,71 @@ import {
 } from './lib/performance.js'
 import { useSpatialJourney } from './lib/useSpatialJourney.js'
 
-function PageIntroLoader({ onDone }) {
-  const [progress, setProgress] = useState(0)
-  const [visible, setVisible] = useState(true)
-  const [frame, setFrame] = useState('00:00:00:00')
-
-  useEffect(() => {
-    document.body.style.overflow = 'hidden'
-
-    // Timecode counter
-    let f = 0
-    const tc = setInterval(() => {
-      f++
-      const ff = String(f % 30).padStart(2, '0')
-      const ss = String(Math.floor(f / 30) % 60).padStart(2, '0')
-      const mm = String(Math.floor(f / 1800) % 60).padStart(2, '0')
-      const hh = String(Math.floor(f / 108000)).padStart(2, '0')
-      setFrame(`${hh}:${mm}:${ss}:${ff}`)
-    }, 40)
-
-    // Progress bar
-    const start = performance.now()
-    const duration = 2200
-    const raf = requestAnimationFrame(function tick(now) {
-      const t = Math.min((now - start) / duration, 1)
-      setProgress(t)
-      if (t < 1) requestAnimationFrame(tick)
-    })
-
-    // Exit
-    const exit = setTimeout(() => {
-      setVisible(false)
-      document.body.style.overflow = ''
-      clearInterval(tc)
-      setTimeout(onDone, 520)
-    }, 2600)
-
-    return () => {
-      clearInterval(tc)
-      clearTimeout(exit)
-      cancelAnimationFrame(raf)
-      document.body.style.overflow = ''
-    }
-  }, [onDone])
-
-  return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 300,
-        background: '#010103',
-        display: 'flex', flexDirection: 'column',
-        alignItems: 'center', justifyContent: 'center',
-        opacity: visible ? 1 : 0,
-        transition: 'opacity 500ms cubic-bezier(0.16,1,0.3,1)',
-        pointerEvents: visible ? 'all' : 'none',
-      }}
-    >
-      {/* Top-left brand */}
-      <div style={{ position: 'absolute', top: 28, left: 28, fontFamily: 'Syne, sans-serif', fontSize: 11, fontWeight: 700, letterSpacing: '0.38em', textTransform: 'uppercase', color: 'rgba(244,239,231,0.38)' }}>
-        MJR Forge
-      </div>
-
-      {/* Center content */}
-      <div style={{ textAlign: 'center' }}>
-        <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 11, letterSpacing: '0.42em', textTransform: 'uppercase', color: 'rgba(199,161,90,0.55)', marginBottom: 32 }}>
-          {frame}
-        </div>
-        <div style={{ fontFamily: 'Syne, sans-serif', fontSize: 'clamp(32px, 6vw, 72px)', fontWeight: 800, letterSpacing: '-0.06em', color: '#f4efe7', lineHeight: 1 }}>
-          MAURICIO JUNIOR
-        </div>
-        <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 11, letterSpacing: '0.34em', textTransform: 'uppercase', color: 'rgba(244,239,231,0.32)', marginTop: 14 }}>
-          Front-end Developer — UI Premium — React
-        </div>
-      </div>
-
-      {/* Bottom-left label */}
-      <div style={{ position: 'absolute', bottom: 36, left: 28, fontFamily: 'DM Sans, sans-serif', fontSize: 10, letterSpacing: '0.32em', textTransform: 'uppercase', color: 'rgba(199,161,90,0.38)' }}>
-        Initializing
-      </div>
-
-      {/* Progress bar */}
-      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 2, background: 'rgba(255,255,255,0.06)' }}>
-        <div style={{ height: '100%', background: 'linear-gradient(90deg, rgba(199,161,90,0.9), rgba(255,220,140,1))', width: `${progress * 100}%`, transition: 'width 60ms linear', boxShadow: '0 0 18px rgba(199,161,90,0.8)' }} />
-      </div>
-    </div>
-  )
-}
+const EMAIL = 'mauriciojr07052006@gmail.com'
+const WHATSAPP_NUMBER = '5524992625175'
+const WHATSAPP_MESSAGE =
+  'Olá, Maurício! Vi seu portfólio e quero conversar sobre uma oportunidade de Front-end.'
 
 const BRAND = {
   name: 'MJR Forge',
-  signature: 'Mauricio Junior',
-  email: 'mauriciojr07052006@gmail.com',
-  whatsapp: 'https://wa.me/5524992625175',
+  signature: 'Maurício Júnior',
+  role: 'Desenvolvedor Front-end React',
+  email: EMAIL,
+  whatsapp: `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`,
   github: 'https://github.com/Juniorsilva-tech',
+  // Preencha quando tiver: o botão aparece sozinho no contato.
+  linkedin: '',
+  curriculo: '',
 }
 
 const nav = [
-  ['Manifesto', '#manifesto'],
-  ['Jornada', '#journey'],
   ['Projetos', '#work'],
+  ['Por que eu', '#valor'],
+  ['Stack', '#stack'],
   ['Contato', '#contato'],
 ]
 
-const principles = ['Silêncio', 'Presença', 'Ritmo', 'Produto', 'Refino']
+const heroProof = [
+  ['4', 'projetos com código aberto'],
+  ['1', 'dashboard SaaS no ar'],
+  ['TS', 'React, Next.js e TypeScript'],
+]
+
+const valuePoints = [
+  {
+    title: 'Prova antes da entrevista',
+    text: 'Todos os projetos têm repositório público. Você lê o código e navega no deploy antes de marcar a conversa.',
+  },
+  {
+    title: 'Produto, não só tela',
+    text: 'Dashboards com CRUD, filtros, tabelas e métricas. Landing pages com formulário validado e chamada direta para contato.',
+  },
+  {
+    title: 'Stack que o time já usa',
+    text: 'React, Next.js App Router, TypeScript, Tailwind, React Hook Form, Zod e Recharts. Menos tempo de adaptação no primeiro mês.',
+  },
+  {
+    title: 'Responsivo e leve',
+    text: 'Layout pensado para celular e um modo de performance que reduz efeitos em aparelhos fracos e respeita quem prefere menos movimento.',
+  },
+]
 
 const milestones = [
-  ['01', 'Março 2026', 'ADS com foco real em web. Estudo virando prática, deploy e projeto visível.'],
-  ['02', 'MJR Forge', 'Portfólio como laboratório de identidade, UI e direção visual aplicada.'],
-  ['03', 'RetailFlow', 'Dashboard SaaS com CRUD, clientes, pedidos, métricas e visão de produto.'],
-  ['04', 'Princessmel', 'Projeto real para loja cristã com vitrine digital, estética e conversão.'],
-  ['05', 'Jarvis', 'Workflow privado de QA visual e aceleração de interface com IA aplicada.'],
+  ['01', 'Março 2026', 'Início em Análise e Desenvolvimento de Sistemas com foco em web. Estudo virando projeto publicado.'],
+  ['02', 'RetailFlow', 'Dashboard SaaS com CRUD de clientes e pedidos, filtros, financeiro e relatórios, no ar na Vercel.'],
+  ['03', 'BarberFlow', 'Landing comercial e painel administrativo em Next.js, TypeScript, React Hook Form e Zod.'],
+  ['04', 'Princessmel', 'Landing editorial para uma microempresa de moda, com contato direto por WhatsApp.'],
+  ['05', 'Jarvis', 'Laboratório de IA aplicada: agentes para geração de código, QA e validação visual de interfaces.'],
 ]
 
 const projects = [
   {
-    slug: 'princessmel',
-    label: 'Real Case',
-    title: 'Princessmel',
-    status: 'Em construção',
-    summary: 'Editorial warm',
-    text: 'Landing page e presença digital para loja de moda cristã, com foco em curadoria, respiração visual e CTA direto via WhatsApp.',
-    note: 'Apresentado como direção visual e base real de produto, ainda em evolução.',
-    tags: ['Landing Page', 'Branding', 'UI Editorial', 'WhatsApp'],
-  },
-  {
     slug: 'retailflow',
-    label: 'SaaS Demo',
+    label: 'SaaS demo',
     title: 'RetailFlow Dashboard',
-    status: 'Projeto navegável',
-    summary: 'Business precise',
-    text: 'Dashboard para pequenos negócios com clientes, pedidos, financeiro e relatórios, desenhado para parecer produto real e pronto para operação.',
-    note: 'Caso mais maduro em termos de interface, fluxo operacional e prova visual de produto.',
+    status: 'No ar',
+    text: 'Dashboard para pequenos negócios com clientes, pedidos, financeiro e relatórios, desenhado para funcionar como produto real.',
+    highlights: ['CRUD de clientes e pedidos', 'Filtros, tabelas e métricas', 'Financeiro e relatórios'],
     tags: ['React', 'Dashboard', 'CRUD', 'Vercel'],
     demo: 'https://retailflow-dashboard.vercel.app',
     repo: 'https://github.com/Juniorsilva-tech/retailflow-dashboard',
@@ -156,42 +90,43 @@ const projects = [
     ],
   },
   {
+    slug: 'barberflow',
+    label: 'Produto web',
+    title: 'BarberFlow',
+    status: 'Código aberto',
+    text: 'Sistema para barbearias com landing comercial e painel administrativo: agenda do dia, clientes com busca e filtros, serviços e gráficos.',
+    highlights: ['Next.js App Router e TypeScript', 'Formulário com React Hook Form e Zod', 'Painel responsivo com Recharts'],
+    tags: ['Next.js', 'TypeScript', 'Zod', 'Recharts'],
+    repo: 'https://github.com/Juniorsilva-tech/BarberFlow',
+  },
+  {
+    slug: 'princessmel',
+    label: 'Landing editorial',
+    title: 'Princessmel',
+    status: 'Em construção',
+    text: 'Landing para uma microempresa de moda cristã, com categorias, coleção em destaque e contato direto por WhatsApp e Instagram.',
+    highlights: ['Next.js e TypeScript', 'Direção visual editorial', 'Conversão por WhatsApp'],
+    tags: ['Landing Page', 'Next.js', 'UI Editorial', 'WhatsApp'],
+    repo: 'https://github.com/Juniorsilva-tech/Princessmel-boutique',
+  },
+  {
     slug: 'jarvis',
-    label: 'Private System',
-    title: 'Jarvis Workflow',
-    status: 'Em finalização',
-    summary: 'Silent automation',
-    text: 'Sistema privado para organizar, revisar e acelerar criação de interfaces com QA visual, automação e leitura operacional.',
-    note: 'Exibido como sistema autoral em finalização, com foco em processo e automação aplicada.',
-    tags: ['Automation', 'QA Visual', 'AI Workflow', 'React UI'],
+    label: 'Laboratório de IA',
+    title: 'Jarvis AI Assist',
+    status: 'Experimental',
+    text: 'Estudo de agentes que colaboram no desenvolvimento: geração de código, QA automatizado e validação visual de interfaces.',
+    highlights: ['Python e Flask', 'Playwright para QA visual', 'Arquitetura multiagente'],
+    tags: ['Python', 'Automação', 'QA Visual', 'IA'],
+    repo: 'https://github.com/Juniorsilva-tech/Jarvis-Ia-assist',
   },
 ]
 
-const professionalHighlights = [
-  {
-    title: 'Front-end React',
-    text: 'Interfaces modernas com arquitetura clara, legibilidade e manutenção viável.',
-  },
-  {
-    title: 'UI premium',
-    text: 'Direção visual controlada, acabamento editorial e consistência entre layout, ritmo e marca.',
-  },
-  {
-    title: 'Dashboards',
-    text: 'Painéis para operação e leitura de métricas com foco em clareza e uso real.',
-  },
-  {
-    title: 'Landing pages',
-    text: 'Páginas para apresentação, conversão e narrativa visual com CTA objetivo.',
-  },
-  {
-    title: 'Automação',
-    text: 'Fluxos que aceleram build, QA e revisão sem sacrificar estabilidade.',
-  },
-  {
-    title: 'IA aplicada',
-    text: 'Uso pragmático de IA para validação, refinamento e aceleração de entrega.',
-  },
+const stackGroups = [
+  ['Front-end', ['React', 'Next.js', 'TypeScript', 'JavaScript', 'Tailwind CSS']],
+  ['Interface e motion', ['Framer Motion', 'Recharts', 'Lucide', 'Componentes no padrão shadcn/ui']],
+  ['Formulários e dados', ['React Hook Form', 'Zod', 'CRUD com filtros e tabelas']],
+  ['Entrega', ['Git e GitHub', 'Vite', 'Vercel']],
+  ['Além do front', ['Python', 'Flask', 'Playwright']],
 ]
 
 const SCENES = {
@@ -357,6 +292,12 @@ const PROJECT_TONES = {
     '--project-tint': 'rgba(13, 26, 48, 0.14)',
     '--project-outline': 'rgba(127, 170, 255, 0.1)',
   },
+  barberflow: {
+    '--project-accent': 'rgba(199, 161, 90, 0.16)',
+    '--project-secondary': 'rgba(70, 48, 30, 0.18)',
+    '--project-tint': 'rgba(30, 22, 14, 0.16)',
+    '--project-outline': 'rgba(230, 200, 141, 0.1)',
+  },
   jarvis: {
     '--project-accent': 'rgba(133, 152, 160, 0.12)',
     '--project-secondary': 'rgba(40, 51, 58, 0.16)',
@@ -501,7 +442,7 @@ function Header() {
           </div>
         </a>
 
-        <nav className="hidden items-center gap-1 rounded-full border border-[#f4efe7]/10 bg-[#f4efe7]/5 p-1 md:flex">
+        <nav aria-label="Principal" className="hidden items-center gap-1 rounded-full border border-[#f4efe7]/10 bg-[#f4efe7]/5 p-1 md:flex">
           {nav.map(([label, href]) => (
             <a
               key={href}
@@ -521,7 +462,7 @@ function Header() {
           data-cursor="active"
           className="hidden rounded-full bg-[#c7a15a] px-5 py-2.5 text-xs font-semibold text-[#080807] transition hover:bg-[#f4efe7] md:inline-flex"
         >
-          Vamos conversar
+          Falar comigo
         </a>
 
         <button
@@ -554,7 +495,7 @@ function Header() {
             rel="noreferrer"
             className="mt-4 inline-flex w-full items-center justify-center rounded-2xl bg-[#c7a15a] px-4 py-3 text-sm font-semibold text-[#080807]"
           >
-            Vamos conversar
+            Chamar no WhatsApp
           </a>
         </div>
       )}
@@ -570,72 +511,84 @@ function Hero() {
       className="relative z-10 min-h-screen overflow-hidden px-5 pb-16 pt-24 sm:pt-28 lg:px-8"
       shellClassName="forge-scene-focus"
     >
-      <div className="forge-depth-stage relative z-10 mx-auto grid min-h-[calc(100vh-6.5rem)] max-w-[1500px] items-center gap-10 lg:min-h-[calc(100vh-7rem)] lg:grid-cols-[0.95fr_1.05fr] lg:gap-12">
+      <div className="forge-depth-stage relative z-10 mx-auto grid min-h-[calc(100vh-6.5rem)] max-w-[1500px] items-center gap-10 lg:min-h-[calc(100vh-7rem)] lg:grid-cols-[1.05fr_0.95fr] lg:gap-12">
         <Scene type="depth" className="relative z-10">
-          <div className="relative z-10 max-w-[640px]">
-            <p className="mb-5 text-[11px] font-semibold uppercase tracking-[0.34em] text-[#c7a15a] sm:text-xs sm:tracking-[0.45em]">
-              Front-end React · UI Premium · Produto Digital
+          <div className="relative z-10 max-w-[680px]">
+            <p className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#c7a15a]/30 bg-[#c7a15a]/10 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#e6c88d] sm:text-xs">
+              <span className="relative flex h-2 w-2" aria-hidden="true">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#7fd18b] opacity-60 motion-reduce:animate-none" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#7fd18b]" />
+              </span>
+              Disponível para Front-end React Júnior e estágio
             </p>
 
-            <h1 style={{
-              fontFamily: 'Syne, sans-serif',
-              fontWeight: 800,
-              fontSize: 'clamp(2.2rem, 4.2vw, 5.8rem)',
-              lineHeight: 1.0,
-              letterSpacing: '-0.04em',
-              color: '#f4efe7',
-              maxWidth: '16ch',
-              margin: 0,
-              position: 'relative',
-              zIndex: 10,
-            }}>
-              Interfaces que resolvem. Front-end com presença.
+            <h1 className="font-[Syne] text-[clamp(2.4rem,5vw,5.4rem)] font-extrabold leading-[1.02] tracking-[-0.045em] text-[#f4efe7]">
+              Front-end React júnior que já entrega projeto <span className="text-[#c7a15a]">no ar</span>.
             </h1>
 
             <p className="mt-6 max-w-2xl text-base leading-8 text-[#d8d0c3] sm:mt-8 sm:text-lg md:text-xl md:leading-9">
-              Creative Front-end Developer focado em React, UI premium, dashboards e
-              experiências digitais modernas.
+              Sou {BRAND.signature}, estudante de Análise e Desenvolvimento de Sistemas. Construo
+              dashboards, landing pages e sistemas web com React, Next.js, TypeScript e Tailwind, e
+              publico o código para você avaliar antes da entrevista.
             </p>
 
-            <div className="mt-8 flex flex-wrap gap-2">
-              {['React', 'Dashboards', 'Landing Pages', 'UI Systems'].map(item => (
-                <span
-                  key={item}
-                  className="rounded-full border border-[#f4efe7]/10 bg-[#f4efe7]/5 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#d8d0c3] sm:px-4 sm:text-[11px] sm:tracking-[0.18em]"
+            <dl className="mt-8 grid grid-cols-3 gap-2 sm:gap-3">
+              {heroProof.map(([value, label]) => (
+                <div
+                  key={label}
+                  className="rounded-2xl border border-[#f4efe7]/10 bg-[#0b0a08]/70 px-3 py-4 sm:px-4"
                 >
-                  {item}
-                </span>
+                  <dt className="sr-only">{label}</dt>
+                  <dd className="font-[Syne] text-2xl font-extrabold tracking-[-0.04em] text-[#f4efe7] sm:text-3xl">
+                    {value}
+                  </dd>
+                  <dd className="mt-1 text-[11px] leading-4 text-[#a89f91] sm:text-xs">{label}</dd>
+                </div>
               ))}
-            </div>
+            </dl>
 
-            <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:gap-4">
-              <Button href="#work">Explorar projetos</Button>
-              <Button href={BRAND.whatsapp} secondary>
-                Falar comigo
+            <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:gap-4">
+              <Button href={BRAND.whatsapp}>Chamar no WhatsApp</Button>
+              <Button href="#work" secondary>
+                Ver projetos
               </Button>
             </div>
+
+            <p className="mt-5 text-sm text-[#8f877b]">
+              Prefere e-mail?{' '}
+              <a
+                href={`mailto:${BRAND.email}`}
+                className="font-semibold text-[#d8d0c3] underline decoration-[#c7a15a]/50 underline-offset-4 hover:text-[#f4efe7]"
+              >
+                {BRAND.email}
+              </a>
+            </p>
           </div>
         </Scene>
 
         <Scene type="left" delay={0.12} className="relative z-10">
-          <div className="relative ml-auto w-full max-w-[560px]">
+          <div className="relative ml-auto w-full max-w-[520px]">
             <div className="absolute -inset-4 rounded-[2.5rem] bg-[#c7a15a]/8 blur-[52px] sm:-inset-8 sm:rounded-[3rem]" />
 
             <div className="relative overflow-hidden rounded-[3rem] border border-[#f4efe7]/10 bg-[#0b0a08]/70 p-3 shadow-[0_50px_160px_rgba(0,0,0,.55)]">
               <img
                 src="/forge-portrait.jpg"
-                alt="Mauricio Junior"
-                className="h-[420px] w-full rounded-[2.2rem] object-cover object-[50%_20%] saturate-[.85] contrast-[1.08] brightness-[.78] sm:h-[560px] sm:rounded-[2.4rem] lg:h-[620px]"
+                alt={`Foto de ${BRAND.signature}`}
+                width="1200"
+                height="1600"
+                fetchpriority="high"
+                decoding="async"
+                className="h-[380px] w-full rounded-[2.2rem] object-cover object-[50%_20%] saturate-[.85] contrast-[1.08] brightness-[.8] sm:h-[520px] sm:rounded-[2.4rem] lg:h-[600px]"
               />
 
               <div className="absolute inset-3 rounded-[2.2rem] bg-[linear-gradient(180deg,transparent_35%,rgba(5,5,5,.92)_100%)] sm:rounded-[2.4rem]" />
 
               <div className="absolute bottom-5 left-5 right-5 rounded-[1.6rem] border border-[#f4efe7]/10 bg-[#050505]/82 p-4 sm:bottom-8 sm:left-8 sm:right-8 sm:rounded-3xl sm:p-5">
                 <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#c7a15a]">
-                  Engineering & Design
+                  {BRAND.signature}
                 </p>
                 <p className="mt-2 text-sm leading-6 text-[#d8d0c3]">
-                  React, dashboards, landing pages e sistemas com direção visual e entrega real.
+                  {BRAND.role} · estudante de ADS · React, Next.js e TypeScript.
                 </p>
               </div>
             </div>
@@ -653,109 +606,13 @@ function SectionTitle({ eyebrow, title, text, type = 'rise' }) {
         <p className="mb-4 text-xs font-semibold uppercase tracking-[0.35em] text-[#c7a15a]">
           {eyebrow}
         </p>
-        <h2 className="max-w-4xl text-4xl font-[Syne] font-semibold leading-[0.98] tracking-[-0.055em] text-[#f4efe7] md:text-6xl">
+        <h2 className="max-w-4xl font-[Syne] text-4xl font-semibold leading-[0.98] tracking-[-0.055em] text-[#f4efe7] md:text-6xl">
           {title}
         </h2>
       </div>
 
       {text && <p className="max-w-2xl text-lg leading-8 text-[#a89f91]">{text}</p>}
     </Scene>
-  )
-}
-
-function Manifesto() {
-  return (
-    <div className="relative z-10 bg-[#050505]/80 backdrop-blur-[1px]">
-      <SpatialSection
-        id="manifesto"
-        scene={SCENES.manifesto}
-        className="mx-auto max-w-[1500px] px-5 py-20 lg:px-8"
-        shellClassName="forge-scene-focus"
-      >
-        <Scene type="depth">
-          <div className="relative overflow-hidden rounded-[3rem] border border-[#f4efe7]/10 bg-[#0b0a08]/88 p-8 shadow-[0_40px_140px_rgba(0,0,0,.45)] md:p-14 lg:p-20">
-            <div className="grid gap-14 lg:grid-cols-[0.85fr_1.15fr] lg:items-end">
-              <div>
-                <p className="mb-6 text-xs font-semibold uppercase tracking-[0.35em] text-[#c7a15a]">
-                  Manifesto
-                </p>
-                <h2 className="text-5xl font-[Syne] font-semibold leading-[0.95] tracking-[-0.07em] text-[#f4efe7] md:text-7xl">
-                  O site não precisa gritar. Precisa conduzir.
-                </h2>
-              </div>
-
-              <div>
-                <p className="text-xl leading-9 text-[#a89f91]">
-                  O Forge parte da ideia de que uma boa interface tem ritmo: silêncio, tensão,
-                  respiro, impacto e clareza. Menos efeito aleatório. Mais direção visual.
-                </p>
-
-                <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-5">
-                  {principles.map((item, index) => (
-                    <Scene key={item} type="rise" delay={index * 0.04}>
-                      <div className="rounded-2xl border border-[#f4efe7]/10 bg-[#050505]/60 px-4 py-5 text-center text-sm font-semibold text-[#d8d0c3]">
-                        {item}
-                      </div>
-                    </Scene>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Scene>
-      </SpatialSection>
-    </div>
-  )
-}
-
-function JourneyScene() {
-  const containerRef = useRef(null)
-  const trackRef = useRef(null)
-  const { scrollYProgress } = useScroll({ target: containerRef, offset: ['start start', 'end end'] })
-
-  // Import useScroll, useTransform from framer-motion at the top of file
-  const x = useTransform(scrollYProgress, [0, 1], ['0%', '-66.666%'])
-
-  return (
-    <div ref={containerRef} id="journey" style={{ height: '350vh', position: 'relative', zIndex: 10, backgroundColor: 'rgba(5,5,5,0.75)' }}>
-      <div style={{ position: 'sticky', top: 0, height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-        <SpatialSection
-          scene={SCENES.journey}
-          className="h-full px-5 pt-24 lg:px-8"
-          shellClassName="forge-scene-focus"
-        >
-          <div className="mb-10">
-            <SectionTitle
-              type="left"
-              eyebrow="Jornada / ritmo"
-              title="A jornada atravessa a tela."
-              text={null}
-            />
-          </div>
-
-          <motion.div
-            ref={trackRef}
-            style={{ x, display: 'flex', gap: '1.25rem', willChange: 'transform', width: `${milestones.length * (360 + 20)}px` }}
-          >
-            {milestones.map(([number, time, text], index) => (
-              <article
-                key={time}
-                style={{ width: 360, flexShrink: 0 }}
-                className="forge-emerge-card forge-scene-focus relative h-[320px] rounded-[1.6rem] border border-[#f4efe7]/10 bg-[#0c0b09]/88 p-6 shadow-[0_40px_140px_rgba(0,0,0,.42)]"
-              >
-                <p className="text-[3.5rem] font-[Syne] font-extrabold leading-none tracking-[-0.12em] text-[#c7a15a]/18">
-                  {number}
-                </p>
-                <p className="mt-4 text-xs font-semibold uppercase tracking-[0.32em] text-[#c7a15a]">
-                  {time}
-                </p>
-                <p className="mt-5 text-base leading-8 text-[#a89f91]">{text}</p>
-              </article>
-            ))}
-          </motion.div>
-        </SpatialSection>
-      </div>
-    </div>
   )
 }
 
@@ -767,14 +624,14 @@ function Work() {
       <SpatialSection
         id="work"
         scene={SCENES.work}
-        className="mx-auto max-w-[1500px] px-5 py-20 lg:px-8"
+        className="mx-auto max-w-[1500px] scroll-mt-24 px-5 py-20 lg:px-8"
         shellClassName="forge-scene-focus"
       >
         <SectionTitle
           type="expand"
-          eyebrow="Projetos selecionados"
-          title="Projetos com leitura de produto e atmosfera própria."
-          text="Três atmosferas com leitura clara de produto: business frio, editorial quente e automação silenciosa."
+          eyebrow="Projetos"
+          title="Projetos que você pode abrir agora."
+          text="Cada card leva ao código no GitHub. O RetailFlow também está no ar para você navegar como usuário."
         />
 
         <div className="grid gap-8">
@@ -790,27 +647,33 @@ function Work() {
                 style={PROJECT_TONES[project.slug] ?? PROJECT_TONES.jarvis}
                 className="forge-emerge-card forge-project-storyboard overflow-hidden rounded-[2.3rem] border border-[#f4efe7]/10 bg-[#0b0a08]/88 p-3 shadow-[0_40px_140px_rgba(0,0,0,.45)] sm:rounded-[2.8rem] sm:p-4"
               >
-                <div className="relative grid gap-8 rounded-[2rem] bg-gradient-to-br from-[#f4efe7]/[0.025] via-transparent to-transparent p-5 sm:rounded-[2.4rem] sm:p-7 md:p-10 lg:grid-cols-[0.5fr_0.72fr_1.14fr] lg:items-start lg:gap-10">
+                <div className="relative grid gap-8 rounded-[2rem] bg-gradient-to-br from-[#f4efe7]/[0.025] via-transparent to-transparent p-5 sm:rounded-[2.4rem] sm:p-7 md:p-10 lg:grid-cols-[0.95fr_1.05fr] lg:items-start lg:gap-12">
                   <div className="relative z-10">
-                    <p className="text-xs font-semibold uppercase tracking-[0.32em] text-[#c7a15a]">
-                      {project.label}
-                    </p>
-                    <p className="mt-3 inline-flex rounded-full border border-[#f4efe7]/10 bg-[#0f0f0e]/88 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#b7afa3]">
-                      {project.status}
-                    </p>
-                    <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#8f877b]">
-                      {project.summary}
-                    </p>
-                    <h3 className="mt-4 text-[2.8rem] font-[Syne] font-semibold tracking-[-0.06em] text-[#f4efe7] md:text-6xl">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <p className="text-xs font-semibold uppercase tracking-[0.32em] text-[#c7a15a]">
+                        {project.label}
+                      </p>
+                      <p className="inline-flex rounded-full border border-[#f4efe7]/10 bg-[#0f0f0e]/88 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#b7afa3]">
+                        {project.status}
+                      </p>
+                    </div>
+
+                    <h3 className="mt-4 font-[Syne] text-[2.4rem] font-semibold leading-none tracking-[-0.06em] text-[#f4efe7] md:text-6xl">
                       {project.title}
                     </h3>
-                  </div>
 
-                  <div className="relative z-10">
-                    <p className="max-w-[42ch] text-base leading-8 text-[#b5ada1] md:text-lg">{project.text}</p>
-                    <p className="mt-4 max-w-[42ch] text-sm leading-7 text-[#8f877b]">
-                      {project.note}
+                    <p className="mt-6 max-w-[52ch] text-base leading-8 text-[#c9c1b4] md:text-lg">
+                      {project.text}
                     </p>
+
+                    <ul className="mt-6 grid gap-2.5">
+                      {project.highlights.map(item => (
+                        <li key={item} className="flex items-start gap-3 text-sm leading-6 text-[#d8d0c3]">
+                          <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#c7a15a]" aria-hidden="true" />
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
 
                     <div className="mt-6 flex flex-wrap gap-2.5">
                       {project.tags.map(tag => (
@@ -823,21 +686,201 @@ function Work() {
                       ))}
                     </div>
 
-                    {(project.demo || project.repo) && (
-                      <div className="mt-8 flex flex-wrap gap-3">
-                        {project.demo && <Button href={project.demo}>Demo</Button>}
-                        {project.repo && (
-                          <Button href={project.repo} secondary>
-                            GitHub
-                          </Button>
-                        )}
-                      </div>
-                    )}
+                    <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+                      {project.demo && <Button href={project.demo}>Abrir o projeto no ar</Button>}
+                      {project.repo && (
+                        <Button href={project.repo} secondary={Boolean(project.demo)}>
+                          Ver o código
+                        </Button>
+                      )}
+                    </div>
                   </div>
 
                   <ProjectMockup index={index} project={project} />
                 </div>
               </motion.article>
+            </Scene>
+          ))}
+        </div>
+      </SpatialSection>
+    </div>
+  )
+}
+
+function ValueSection() {
+  return (
+    <div className="relative z-10 bg-[#050505]/80 backdrop-blur-[1px]">
+      <SpatialSection
+        id="valor"
+        scene={SCENES.manifesto}
+        className="mx-auto max-w-[1500px] scroll-mt-24 px-5 py-20 lg:px-8"
+        shellClassName="forge-scene-focus"
+      >
+        <SectionTitle
+          type="depth"
+          eyebrow="Por que me chamar"
+          title="O que o seu time ganha com um júnior que já publica."
+          text="Contratar júnior é apostar em quem aprende rápido e entrega com pouca supervisão. Aqui está o que dá para conferir hoje, sem precisar acreditar na minha palavra."
+        />
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          {valuePoints.map((point, index) => (
+            <Scene key={point.title} type="rise" delay={index * 0.05}>
+              <article className="h-full rounded-[2rem] border border-[#f4efe7]/10 bg-[#0b0a08]/88 p-7 md:p-9">
+                <p className="font-[Syne] text-sm font-bold text-[#c7a15a]">
+                  {String(index + 1).padStart(2, '0')}
+                </p>
+                <h3 className="mt-4 font-[Syne] text-2xl font-semibold tracking-[-0.04em] text-[#f4efe7] md:text-3xl">
+                  {point.title}
+                </h3>
+                <p className="mt-4 text-base leading-7 text-[#a89f91]">{point.text}</p>
+              </article>
+            </Scene>
+          ))}
+        </div>
+
+        <Scene type="rise">
+          <div className="mt-10 flex flex-col items-start gap-5 rounded-[2rem] border border-[#c7a15a]/25 bg-[#c7a15a]/[0.06] p-7 md:flex-row md:items-center md:justify-between md:p-9">
+            <p className="max-w-2xl text-lg leading-8 text-[#f4efe7]">
+              Está com uma vaga aberta de Front-end? Uma mensagem basta para marcarmos uma conversa.
+            </p>
+            <Button href={BRAND.whatsapp}>Falar comigo agora</Button>
+          </div>
+        </Scene>
+      </SpatialSection>
+    </div>
+  )
+}
+
+function MilestoneCard({ number, time, text, fixedWidth = false }) {
+  return (
+    <article
+      style={fixedWidth ? { width: 360, flexShrink: 0 } : undefined}
+      className="forge-emerge-card forge-scene-focus relative rounded-[1.6rem] border border-[#f4efe7]/10 bg-[#0c0b09]/88 p-6 shadow-[0_40px_140px_rgba(0,0,0,.42)] lg:h-[300px]"
+    >
+      <p className="font-[Syne] text-[3.5rem] font-extrabold leading-none tracking-[-0.12em] text-[#c7a15a]/25">
+        {number}
+      </p>
+      <p className="mt-4 text-xs font-semibold uppercase tracking-[0.32em] text-[#c7a15a]">{time}</p>
+      <p className="mt-5 text-base leading-8 text-[#a89f91]">{text}</p>
+    </article>
+  )
+}
+
+function JourneyScene({ pinned }) {
+  const containerRef = useRef(null)
+  const trackRef = useRef(null)
+  const [distance, setDistance] = useState(0)
+  const { scrollYProgress } = useScroll({ target: containerRef, offset: ['start start', 'end end'] })
+  const x = useTransform(scrollYProgress, [0.08, 0.92], [0, -distance])
+
+  useEffect(() => {
+    if (!pinned) return undefined
+
+    const measure = () => {
+      const track = trackRef.current
+      if (!track) return
+      const available = track.parentElement?.clientWidth ?? window.innerWidth
+      setDistance(Math.max(0, track.scrollWidth - available + 40))
+    }
+
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [pinned])
+
+  const title = (
+    <SectionTitle
+      type="left"
+      eyebrow="Trajetória"
+      title="Do primeiro estudo ao projeto no ar."
+      text={null}
+    />
+  )
+
+  if (!pinned) {
+    return (
+      <div id="journey" className="relative z-10 scroll-mt-24 bg-[#050505]/75">
+        <SpatialSection
+          scene={SCENES.journey}
+          className="mx-auto max-w-[1500px] px-5 py-20 lg:px-8"
+          shellClassName="forge-scene-focus"
+        >
+          {title}
+          <ol className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {milestones.map(([number, time, text]) => (
+              <li key={time}>
+                <MilestoneCard number={number} time={time} text={text} />
+              </li>
+            ))}
+          </ol>
+        </SpatialSection>
+      </div>
+    )
+  }
+
+  return (
+    <div
+      ref={containerRef}
+      id="journey"
+      style={{ height: '240vh', position: 'relative', zIndex: 10, backgroundColor: 'rgba(5,5,5,0.75)' }}
+    >
+      <div style={{ position: 'sticky', top: 0, height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+        <SpatialSection
+          scene={SCENES.journey}
+          className="h-full px-5 pt-24 lg:px-8"
+          shellClassName="forge-scene-focus"
+        >
+          <div className="mb-10">{title}</div>
+
+          <motion.ol
+            ref={trackRef}
+            style={{ x, display: 'flex', gap: '1.25rem', willChange: 'transform', width: 'max-content' }}
+          >
+            {milestones.map(([number, time, text]) => (
+              <li key={time}>
+                <MilestoneCard number={number} time={time} text={text} fixedWidth />
+              </li>
+            ))}
+          </motion.ol>
+        </SpatialSection>
+      </div>
+    </div>
+  )
+}
+
+function StackSection() {
+  return (
+    <div className="relative z-10 bg-[#050505]/80 backdrop-blur-[1px]">
+      <SpatialSection
+        id="stack"
+        scene={SCENES.professional}
+        className="mx-auto max-w-[1500px] scroll-mt-24 px-5 py-20 lg:px-8"
+        shellClassName="forge-scene-focus"
+      >
+        <SectionTitle
+          type="left"
+          eyebrow="Stack"
+          title="Ferramentas que uso nos projetos acima."
+          text="Nada aqui é lista de curso: cada item aparece em pelo menos um repositório público."
+        />
+
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+          {stackGroups.map(([group, items], index) => (
+            <Scene key={group} type="rise" delay={index * 0.04}>
+              <div className="h-full rounded-[1.6rem] border border-[#f4efe7]/10 bg-[#0b0a08]/88 p-6">
+                <h3 className="text-xs font-semibold uppercase tracking-[0.28em] text-[#c7a15a]">{group}</h3>
+                <ul className="mt-5 flex flex-wrap gap-2">
+                  {items.map(item => (
+                    <li
+                      key={item}
+                      className="rounded-full border border-[#f4efe7]/10 bg-[#f4efe7]/[0.04] px-3 py-1.5 text-xs font-semibold text-[#d8d0c3]"
+                    >
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </Scene>
           ))}
         </div>
@@ -852,36 +895,85 @@ function Contact() {
       <SpatialSection
         id="contato"
         scene={SCENES.contact}
-        className="mx-auto max-w-6xl px-5 py-20 text-center lg:px-8"
+        className="mx-auto max-w-6xl scroll-mt-24 px-5 py-20 text-center lg:px-8"
         shellClassName="forge-scene-focus"
       >
         <Scene type="final">
           <div className="relative overflow-hidden rounded-[3rem] border border-[#f4efe7]/10 bg-[#0b0a08]/86 p-8 md:p-16">
             <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#c7a15a] to-transparent" />
 
-            <p style={{ fontFamily: 'Syne', fontSize: 'clamp(80px, 14vw, 180px)', fontWeight: 800, letterSpacing: '-0.08em', color: 'rgba(199,161,90,0.06)', lineHeight: 1, marginBottom: -20 }}>MJR</p>
-            <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[#c7a15a]">
-              Cena final
-            </p>
-            <h2 className="mx-auto mt-6 max-w-4xl text-4xl font-[Syne] font-semibold tracking-[-0.06em] text-[#f4efe7] md:text-6xl">
-              Você tem o problema. Eu tenho a interface.
+            <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[#c7a15a]">Próximo passo</p>
+            <h2 className="mx-auto mt-6 max-w-4xl font-[Syne] text-4xl font-semibold tracking-[-0.06em] text-[#f4efe7] md:text-6xl">
+              Tem uma vaga de Front-end React Júnior ou estágio? Vamos conversar.
             </h2>
             <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-[#a89f91]">
-              Disponível para estágio front-end, freelas de produto e colaborações com quem leva interface a sério.
+              Também estou aberto a freelas de landing page e dashboard. Respondo por WhatsApp ou
+              e-mail, e os repositórios estão abertos se você quiser avaliar antes.
             </p>
 
-            <div className="mt-10 flex flex-col justify-center gap-4 sm:flex-row">
-              <Button href={BRAND.whatsapp}>WhatsApp</Button>
+            <div className="mt-10 flex flex-col justify-center gap-4 sm:flex-row sm:flex-wrap">
+              <Button href={BRAND.whatsapp}>Chamar no WhatsApp</Button>
               <Button href={`mailto:${BRAND.email}`} secondary>
-                E-mail
+                Enviar e-mail
               </Button>
+              {BRAND.linkedin && (
+                <Button href={BRAND.linkedin} secondary>
+                  LinkedIn
+                </Button>
+              )}
+              {BRAND.curriculo && (
+                <Button href={BRAND.curriculo} secondary>
+                  Baixar currículo
+                </Button>
+              )}
               <Button href={BRAND.github} secondary>
                 GitHub
               </Button>
             </div>
+
+            <p className="mt-8 text-sm text-[#8f877b]">
+              E-mail direto:{' '}
+              <a
+                href={`mailto:${BRAND.email}`}
+                className="font-semibold text-[#d8d0c3] underline decoration-[#c7a15a]/50 underline-offset-4 hover:text-[#f4efe7]"
+              >
+                {BRAND.email}
+              </a>
+            </p>
           </div>
         </Scene>
       </SpatialSection>
+    </div>
+  )
+}
+
+function MobileContactBar() {
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    const onScroll = () => setVisible(window.scrollY > window.innerHeight * 0.7)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  return (
+    <div
+      className={`fixed inset-x-0 bottom-0 z-40 border-t border-[#f4efe7]/10 bg-[#050505]/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur-md transition-transform duration-300 md:hidden ${
+        visible ? 'translate-y-0' : 'pointer-events-none translate-y-full'
+      }`}
+      aria-hidden={!visible}
+    >
+      <a
+        href={BRAND.whatsapp}
+        target="_blank"
+        rel="noreferrer"
+        tabIndex={visible ? 0 : -1}
+        className="flex w-full items-center justify-center gap-2 rounded-full bg-[#c7a15a] px-5 py-3.5 text-sm font-semibold text-[#080807]"
+      >
+        Chamar no WhatsApp
+        <Icon name="arrow" className="h-4 w-4" />
+      </a>
     </div>
   )
 }
@@ -891,8 +983,6 @@ function AppShell() {
   const prefersReducedMotion = useReducedMotion()
   const isCompactViewport = useCompactViewport()
   const [, setActiveSceneKey] = useState('hero')
-  const [loaded, setLoaded] = useState(false)
-  const handleLoaded = useCallback(() => setLoaded(true), [])
   const performanceProfile = useMemo(
     () =>
       getPerformanceProfile(resolvedMode, {
@@ -916,38 +1006,57 @@ function AppShell() {
     }
   }, [performanceProfile])
 
+  const pinnedJourney = performanceProfile.motionEnabled && !isCompactViewport
+
   return (
     <PerformanceProfileContext.Provider value={performanceProfile}>
+      <a
+        href="#work"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-[#c7a15a] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#080807]"
+      >
+        Pular para os projetos
+      </a>
+
       <main
         className="forge-root min-h-screen overflow-hidden bg-[#050505] text-[#f4efe7] antialiased"
         data-performance-mode={performanceProfile.key}
         data-motion={performanceProfile.motionEnabled ? 'full' : 'reduce'}
         style={performanceProfile.cssVariables}
       >
-        <PageIntroLoader onDone={handleLoaded} />
         <BlackHoleBackground />
         <GravityCursor />
 
-        <div style={{ opacity: loaded ? 1 : 0, transition: 'opacity 600ms ease', transitionDelay: '100ms' }}>
-          <Header />
+        <Header />
 
-          <div className="forge-spatial-orbit">
-            <Hero />
-            <Manifesto />
-            <JourneyScene />
-            <Work />
-            <Contact />
+        <div className="forge-spatial-orbit">
+          <Hero />
+          <Work />
+          <ValueSection />
+          <JourneyScene pinned={pinnedJourney} />
+          <StackSection />
+          <Contact />
 
-            <footer className="relative z-10 border-t border-[#f4efe7]/10 px-5 py-8 lg:px-8">
-              <div className="mx-auto flex max-w-[1500px] flex-col gap-4 text-sm text-[#766f65] md:flex-row md:items-center md:justify-between">
-                <p>
-                  &copy; 2026 {BRAND.signature} - {BRAND.name}
-                </p>
-                <p>React - UI premium - dashboards - automação aplicada à entrega</p>
-              </div>
-            </footer>
-          </div>
+          <footer className="relative z-10 border-t border-[#f4efe7]/10 px-5 pb-28 pt-8 md:pb-8 lg:px-8">
+            <div className="mx-auto flex max-w-[1500px] flex-col gap-4 text-sm text-[#8f877b] md:flex-row md:items-center md:justify-between">
+              <p>
+                &copy; {new Date().getFullYear()} {BRAND.signature} · {BRAND.name}
+              </p>
+              <nav aria-label="Contato" className="flex flex-wrap gap-x-5 gap-y-2">
+                <a href={BRAND.whatsapp} target="_blank" rel="noreferrer" className="hover:text-[#f4efe7]">
+                  WhatsApp
+                </a>
+                <a href={`mailto:${BRAND.email}`} className="hover:text-[#f4efe7]">
+                  E-mail
+                </a>
+                <a href={BRAND.github} target="_blank" rel="noreferrer" className="hover:text-[#f4efe7]">
+                  GitHub
+                </a>
+              </nav>
+            </div>
+          </footer>
         </div>
+
+        <MobileContactBar />
 
         <div style={{ display: 'none' }}>
           <PerformanceModeToggle

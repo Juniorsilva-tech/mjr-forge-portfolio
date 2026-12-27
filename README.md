@@ -24,8 +24,6 @@ O MJR Forge é meu portfólio principal como desenvolvedor Front-end React. Ele 
 - Vite
 - Tailwind CSS
 - Framer Motion
-- GSAP
-- Lenis
 - JavaScript
 - Vercel
 
@@ -49,6 +47,9 @@ O MJR Forge é meu portfólio principal como desenvolvedor Front-end React. Ele 
 
 Dashboard SaaS demo para gestão comercial, clientes, pedidos, pagamentos e relatórios. O foco é demonstrar CRUD, filtros, tabelas, métricas e visualização de dados em React.
 
+- Demo: https://retailflow-dashboard.vercel.app
+- Código: https://github.com/Juniorsilva-tech/retailflow-dashboard
+
 ![RetailFlow Dashboard](public/Screenshot/retailflow-dashboard-01.png)
 ![RetailFlow Clientes](public/Screenshot/retailflow-Clientes.png)
 
@@ -56,13 +57,19 @@ Dashboard SaaS demo para gestão comercial, clientes, pedidos, pagamentos e rela
 
 Sistema web para barbearias com landing page comercial e dashboard administrativo. O foco é demonstrar Next.js, TypeScript, componentes, formulários e estrutura próxima de produto real.
 
+- Código: https://github.com/Juniorsilva-tech/BarberFlow
+
 ### Princessmel Boutique
 
 Landing page editorial para loja de moda cristã, com foco em apresentação visual, responsividade e conversão via WhatsApp.
 
+- Código: https://github.com/Juniorsilva-tech/Princessmel-boutique
+
 ### Jarvis AI Assist
 
 Projeto experimental de automação e IA aplicada ao fluxo de desenvolvimento, usado como laboratório para produtividade, documentação e validação de interfaces.
+
+- Código: https://github.com/Juniorsilva-tech/Jarvis-Ia-assist
 
 ---
 
@@ -143,7 +150,7 @@ npm run preview
 
 - Adicionar estudos de caso mais objetivos para cada projeto
 - Incluir métricas de Lighthouse/performance
-- Adicionar seção de currículo e contato mais direta
+- Adicionar LinkedIn e currículo em PDF na seção de contato
 - Melhorar acessibilidade dos efeitos visuais
 - Atualizar projetos conforme novas features forem entregues
 

@@ -5,33 +5,43 @@ import { usePerformanceProfile } from '../lib/performance.js'
 const mockups = {
   princessmel: {
     title: 'Princessmel Editorial',
-    subtitle: 'moda cristã / WhatsApp / vitrine',
+    subtitle: 'moda cristã / vitrine / WhatsApp',
     stats: [
-      ['01', 'brand'],
-      ['24h', 'lead'],
-      ['CTA', 'direct'],
+      ['Next', 'stack'],
+      ['TS', 'tipado'],
+      ['WA', 'contato'],
     ],
-    lines: ['Curadoria visual', 'Produtos em destaque', 'Contato sem fricção'],
+    lines: ['Categorias e coleção em destaque', 'Direção visual editorial', 'Contato direto por WhatsApp'],
+  },
+  barberflow: {
+    title: 'BarberFlow',
+    subtitle: 'landing / agenda / painel',
+    stats: [
+      ['Next', 'app router'],
+      ['Zod', 'forms'],
+      ['UI', 'charts'],
+    ],
+    lines: ['Landing com formulário validado', 'Agenda do dia e clientes', 'Painel com gráficos'],
   },
   retailflow: {
     title: 'RetailFlow SaaS',
     subtitle: 'clientes / pedidos / financeiro',
     stats: [
-      ['03', 'views'],
-      ['real', 'shots'],
-      ['SaaS', 'ready'],
+      ['05', 'telas'],
+      ['CRUD', 'dados'],
+      ['live', 'vercel'],
     ],
     lines: ['Dashboard operacional', 'Visão comercial clara', 'Fluxo de produto legível'],
   },
   jarvis: {
-    title: 'Jarvis Workflow',
-    subtitle: 'generate / QA / repair',
+    title: 'Jarvis AI Assist',
+    subtitle: 'gerar / validar / corrigir',
     stats: [
-      ['90', 'score'],
-      ['06', 'steps'],
-      ['PASS', 'build'],
+      ['Py', 'core'],
+      ['QA', 'visual'],
+      ['IA', 'agentes'],
     ],
-    lines: ['Planner cria direção', 'QA valida interface', 'Repair corrige falhas'],
+    lines: ['Agente gera a estrutura', 'QA valida a interface', 'Correção sugerida automaticamente'],
   },
 }
 
@@ -207,6 +217,7 @@ function ScreenshotLightbox({ shots, activeIndex, onClose, onSelect }) {
                 src={activeShot.source}
                 alt={activeShot.label}
                 className="max-h-[72vh] w-full rounded-[1.2rem] object-contain object-top"
+                decoding="async"
               />
             </div>
 
@@ -238,6 +249,8 @@ function ScreenshotLightbox({ shots, activeIndex, onClose, onSelect }) {
                           src={shot.source}
                           alt={shot.label}
                           className="aspect-[16/10] w-full rounded-[0.9rem] object-contain object-top"
+                          loading="lazy"
+                          decoding="async"
                         />
                       </div>
                       <div className="px-3 py-3">
@@ -302,7 +315,7 @@ function ScreenshotLayout({ screenshots, motionEnabled }) {
                     src={activeShot.source}
                     alt={`RetailFlow ${activeShot.label}`}
                     className="h-full w-full rounded-[1rem] object-contain object-top transition duration-500 group-hover:scale-[1.012]"
-                    loading="eager"
+                    loading="lazy"
                     decoding="async"
                   />
                 </motion.div>
