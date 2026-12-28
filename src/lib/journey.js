@@ -774,8 +774,8 @@ float belicoCut(vec3 n) {
   deep -= deep * smoothstep(0.0, 0.35, nug) * 0.32;
   // Placas: cada uma numa altura, separadas por sulcos em V (dão espessura às bordas).
   vec2 pc = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3);
-  float groove = smoothstep(0.06, 0.0, pc.x);
-  float plate = pc.y * 0.07 * smoothstep(0.0, 0.08, pc.x);
+  float groove = smoothstep(0.032, 0.0, pc.x);
+  float plate = pc.y * 0.05 * smoothstep(0.0, 0.04, pc.x);
   // Lascas: buracos rasos e bordas quebradas, mais fortes perto dos sulcos.
   float pit = smoothstep(0.7, 0.95, noise3(q * 11.0)) * 0.015;
   float chips = (abs(noise3(q * 5.0) - 0.5) * 0.022 + noise3(q * 19.0) * 0.004) * (1.0 + groove * 3.0);
@@ -828,7 +828,7 @@ vec4 belicoDetail(vec3 n) {
 
 float belicoSdf(vec3 p, float Rb) {
   float r = length(p);
-  return r - (Rb - belicoCutFast(p / r) * Rb * 0.17);
+  return r - (Rb - belicoCutFast(p / r) * Rb * 0.21);
 }
 
 // Sombra do próprio relevo: anda do ponto em direção à luz e vê o quanto raspa no terreno.
@@ -895,7 +895,7 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   float env = (smoothstep(0.15, 0.85, refl.y) * 1.6 + smoothstep(0.4, 0.95, dot(refl, sideL)) * 0.7) * mix(0.18, 1.0, day) + 0.05;
   vec3 gold = mix(vec3(0.5, 0.3, 0.06), vec3(0.95, 0.7, 0.26), facet);
   vec3 goldCol = gold * (0.12 + max(dot(fn, key), 0.0) * 0.45) + gold * env * 0.8 + vec3(1.0, 0.9, 0.65) * gspec * 2.6;
-  goldCol += gold * (0.25 + heat) * 0.9;
+  goldCol += gold * (0.08 + heat * 0.9) * 0.6;
   // No lado da noite o ouro das fendas ainda brilha de leve, como luzes de cidade.
   goldCol += vec3(1.0, 0.68, 0.28) * (1.0 - day) * 0.22;
 
@@ -908,7 +908,7 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   stoneCol += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-key, nrm), -rd), 0.0), 20.0) * 0.12 * shadow;
 
   // Fios de ouro finos na superfície, como nas rachaduras pequenas da foto.
-  float hair = smoothstep(0.014, 0.0, det.z) * smoothstep(0.3, 0.7, noise3(q * 2.0 + 9.0));
+  float hair = smoothstep(0.011, 0.0, det.z) * smoothstep(0.12, 0.45, noise3(q * 2.0 + 9.0));
   stoneCol = mix(stoneCol, gold * (0.5 + dif * 0.9) + gspec * 0.6, hair * 0.85);
   float fineDark = smoothstep(0.012, 0.0, det.w) * smoothstep(0.35, 0.7, noise3(q * 3.0 - 2.0));
   stoneCol *= 1.0 - fineDark * 0.45;
