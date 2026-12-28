@@ -983,112 +983,208 @@ vec3 terrainView(vec3 ro, vec3 rd, vec3 c, float R, vec3 up, vec3 lig, vec3 skyC
   return col;
 }
 
+// Rachaduras de lava que se espalham a partir do ponto de contato conforme a rolagem:
+// poucas fendas grandes com ramos (como uma Terra se partindo), crosta em volta escurecendo
+// e avermelhando, brilho que vaza da fenda.
+vec3 lavaCracks(vec3 col, vec3 n, vec3 p, vec3 contact, float spread, float seed, out float glow) {
+  glow = 0.0;
+  if (spread < 0.001) return col;
+  float reach = spread * 7.5;
+  float dist = length(p - contact);
+  float front = 1.0 - smoothstep(reach * 0.55, reach, dist);
+  if (front < 0.001) return col;
+  vec3 q = n * 1.7 + seed * 4.0;
+  vec3 w = vec3(noise3(q * 1.3 + 2.0), noise3(q * 1.3 - 5.0), noise3(q * 1.3 + 9.0)) - 0.5;
+  float big = abs(fbm3(q * 0.9 + w * 0.8) - 0.5);
+  float branch = crack3(q * 2.6 + w * 1.4);
+  float width = (0.018 + 0.045 * spread) * front;
+  float main = smoothstep(width, width * 0.2, big);
+  float side = smoothstep(width * 0.9, 0.0, branch) * smoothstep(0.55, 0.85, noise3(q * 2.0 + 7.0)) * front;
+  float crack = max(main, side * 0.8);
+  float halo = smoothstep(width * 9.0, 0.0, min(big, branch * 1.2)) * front;
+  // Crosta em volta: escurece e avermelha com o calor.
+  float hot = spread * front;
+  col = mix(col, col * vec3(0.55, 0.28, 0.2), hot * 0.75);
+  col += vec3(0.7, 0.12, 0.02) * halo * halo * hot * 1.1;
+  float pulse = 0.8 + 0.2 * sin(uTime * 2.0 + dist * 3.0);
+  col = mix(col, heatColor(0.55 + 0.3 * main) * 1.5 * pulse, crack);
+  glow = max(crack, halo * 0.4) * hot;
+  return col;
+}
+
+// Duas esferas que se fundem (união suave): o raio de suavização cresce até virar uma só.
+float fuseSdf(vec3 p, vec3 cA, vec3 cB, float R, float kb) {
+  float a = length(p - cA) - R;
+  float b = length(p - cB) - R;
+  float h = clamp(0.5 + 0.5 * (b - a) / kb, 0.0, 1.0);
+  return mix(b, a, h) - kb * h * (1.0 - h);
+}
+
 vec3 sceneCollision(vec2 uv, float k) {
   bool wide = uRes.x > uRes.y * 1.1;
   float R = 2.6;
-  // Linha do tempo: a outra Terra cresce no céu, a câmera sai para o espaço, choque, anel
-  // incandescente com braço de detritos (como nas simulações de impacto gigante), e dele
-  // se condensa o mundo bélico.
-  float pull = smoothstep(0.16, 0.34, k);
-  float impact = smoothstep(0.34, 0.5, k);
-  float gone = smoothstep(0.46, 0.55, k);
-  float syn = smoothstep(0.44, 0.52, k) * (1.0 - smoothstep(0.64, 0.76, k));
-  float form = smoothstep(0.58, 0.76, k);
+  // Linha do tempo (k, de 0 a 1 nesta cena):
+  //  0.00–0.30 do chão, a outra Terra cresce no céu e já começa a rachar em vermelho;
+  //  0.18–0.34 a câmera sai para o espaço;
+  //  0.36      contato; daí até 0.66 uma Terra entra dentro da outra, com cinturão de fogo;
+  //  0.45–0.66 as duas viram uma bola de magma;
+  //  0.64–0.80 o magma esfria: a crosta vira pedra branca e as fendas viram ouro;
+  //  0.81–0.86 tudo apaga para o fechamento.
+  float pull = smoothstep(0.18, 0.34, k);
+  float contactT = smoothstep(0.34, 0.37, k);
+  float mergeT = smoothstep(0.36, 0.66, k);
+  float spread = smoothstep(0.12, 0.58, k);
+  float melt = smoothstep(0.45, 0.66, k);
+  float form = smoothstep(0.62, 0.7, k);
+  float cool = smoothstep(0.64, 0.8, k);
+  float fireT = smoothstep(0.35, 0.42, k) * (1.0 - smoothstep(0.62, 0.74, k));
   float fade = smoothstep(0.81, 0.86, k);
 
   vec3 dirAB = normalize(vec3(0.0, 0.34, 1.0));
-  // A outra Terra cresce devagar no céu e, no fim, avança de uma vez (aceleração).
+  // A outra Terra cresce devagar e no fim avança de uma vez; depois do contato, afunda na primeira.
   float rush = smoothstep(0.2, 0.36, k);
   float D = mix(30.0, 12.0, smoothstep(0.0, 0.2, k));
-  D = mix(D, 2.0 * R - 0.2, rush * rush * rush) - impact * 1.4;
+  D = mix(D, 2.0 * R, rush * rush * rush);
+  float sink = mergeT * mergeT * (3.0 - 2.0 * mergeT);
+  D = mix(D, 0.0, sink);
   vec3 cA = vec3(0.0);
   vec3 cB = dirAB * D;
-  vec3 mid = 0.5 * ((cA + dirAB * R) + (cB - dirAB * R));
+  vec3 mid = 0.5 * (cA + cB);
   vec3 side = normalize(cross(dirAB, vec3(0.0, 1.0, 0.0)));
+  // Centro do contato e raio do anel onde as duas superfícies se cruzam.
+  vec3 seamC = mid;
+  float ringR = sqrt(max(R * R - D * D * 0.25, 0.0));
 
-  // Câmera: no chão da primeira Terra olhando a outra no céu, depois de lado, no espaço.
+  // Câmera: no chão da primeira Terra, depois de lado, no espaço; no fim, perto como numa foto.
   vec3 n0 = normalize(vec3(0.0, 1.0, 0.12));
   vec3 cam0 = n0 * R * 1.012;
-  // No choque a câmera recua com o tranco; no fim chega perto do mundo bélico, como numa foto de estúdio.
-  float close = smoothstep(0.66, 0.8, k);
-  vec3 cam1 = mid - side * (15.5 + 3.0 * impact * (1.0 - gone) - 6.0 * close) + vec3(0.0, 1.2 - close * 0.8, 0.0);
+  float close = smoothstep(0.68, 0.82, k);
+  vec3 cam1 = mid - side * (16.0 + 2.0 * contactT * (1.0 - mergeT) - 5.5 * close) + vec3(0.0, 1.2 - close * 0.8, 0.0);
   float e = pull * pull * (3.0 - 2.0 * pull);
   vec3 ro = mix(cam0, cam1, e) + vec3(uPointer * 0.2, 0.0) * e;
   vec3 tgt = mix(cB + vec3(0.0, -R * 1.1, 0.0), mid, e);
   vec3 fw = normalize(tgt - ro);
   vec3 rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw));
   vec3 up = cross(fw, rt);
-  float focal = mix(1.25, 1.7, e) - 0.25 * smoothstep(0.3, 0.36, k) * (1.0 - smoothstep(0.36, 0.44, k));
+  float focal = mix(1.25, 1.7, e);
 
-  // No celular, o choque acontece na vertical.
   if (!wide) uv = rot(-1.5708 * e) * uv;
   vec3 vm = mid - ro;
   vec2 pc = vec2(dot(vm, rt), dot(vm, up)) / dot(vm, fw) * focal;
 
-  // Tremor e onda de choque que entorta a imagem em volta do impacto.
-  float shake = impact * (1.0 - smoothstep(0.55, 0.66, k));
-  float jolt = exp(-pow((k - 0.37) * 40.0, 2.0)) + 0.5 * exp(-pow((k - 0.47) * 40.0, 2.0));
-  uv += (vec2(noise(vec2(uTime * 23.0 + k * 400.0, 1.0)), noise(vec2(1.0, uTime * 19.0 + k * 300.0))) - 0.5) * (0.025 * shake + 0.09 * jolt);
-  float shockT = smoothstep(0.42, 0.62, k);
-  vec2 dv = uv - pc;
-  float dlen = length(dv) + 1e-4;
-  float ringR = shockT * 2.4;
-  float ringP = exp(-pow((dlen - ringR) * 9.0, 2.0)) * shockT * (1.0 - shockT);
-  uv -= dv / dlen * ringP * 0.07;
+  // Tranco no contato e tremor contínuo enquanto uma entra na outra.
+  float shake = fireT;
+  float jolt = exp(-pow((k - 0.365) * 45.0, 2.0)) + 0.4 * exp(-pow((k - 0.5) * 30.0, 2.0));
+  uv += (vec2(noise(vec2(uTime * 23.0 + k * 400.0, 1.0)), noise(vec2(1.0, uTime * 19.0 + k * 300.0))) - 0.5) * (0.012 * shake + 0.07 * jolt);
+  // Onda de choque curta saindo do contato.
+  float shockT = smoothstep(0.36, 0.5, k);
+  vec2 dv0 = uv - pc;
+  float dl0 = length(dv0) + 1e-4;
+  float ringP = exp(-pow((dl0 - shockT * 2.2) * 9.0, 2.0)) * shockT * (1.0 - shockT);
+  uv -= dv0 / dl0 * ringP * 0.06;
 
   vec3 rd = normalize(fw * focal + uv.x * rt + uv.y * up);
   vec3 lig = normalize(vec3(0.85, 0.4, -0.35));
-  dv = uv - pc;
+  vec2 dv = uv - pc;
   float dc = length(dv);
 
   vec3 col = starField(rd);
-  // Céu de dentro da atmosfera enquanto a câmera está no chão.
   float skyAmt = 1.0 - smoothstep(0.0, 0.35, e);
   float elevS = dot(rd, n0);
   col = mix(col, mix(vec3(0.12, 0.25, 0.5), vec3(0.0, 0.01, 0.04), smoothstep(-0.02, 0.45, elevS)) + col * 0.6, skyAmt);
 
-  if (gone < 0.999) {
-    float tA;
-    float tB;
-    bool hA = sphereHit(ro, rd, cA, R, tA);
-    bool hB = sphereHit(ro, rd, cB, R, tB);
-    if (!hA) tA = 1e5;
-    if (!hB) tB = 1e5;
-    vec3 planet = vec3(0.0);
-    float cover = 0.0;
-    if (hA || hB) {
-      bool useB = tB < tA;
-      vec3 c = useB ? cB : cA;
-      float seed = useB ? 1.7 : 0.0;
-      float th = useB ? tB : tA;
-      vec3 hit = ro + rd * th;
-      vec3 n = normalize(hit - c);
-      planet = earthWorld(n, rd, lig, uTime, seed);
-      planet = impactSurface(planet, hit, n, mid, impact, seed);
-      cover = 1.0;
-    }
-    col = mix(col, planet, cover);
-    // Atmosfera em volume das duas Terras (a de trás primeiro).
-    float trA;
-    float trB;
-    vec3 atA = atmosphere(ro, rd, cA, R, lig, tA, trA) * (1.0 - skyAmt * 0.85);
-    trA = mix(trA, 1.0, skyAmt * 0.85);
-    vec3 atB = atmosphere(ro, rd, cB, R, lig, tB, trB);
-    if (tB < tA) {
-      col = col * trA + atA;
-      col = col * trB + atB;
+  // ---- Terras (separadas, depois fundidas) ----
+  float tSolid = 1e5;
+  float planetOn = 1.0 - form;
+  if (planetOn > 0.001) {
+    vec3 hit;
+    bool got = false;
+    float tA = 1e5;
+    float tB = 1e5;
+    if (k < 0.355) {
+      // Antes do contato: duas esferas, interseção exata (barato e sem erro rasante no chão).
+      bool hA = sphereHit(ro, rd, cA, R, tA);
+      bool hB = sphereHit(ro, rd, cB, R, tB);
+      if (!hA) tA = 1e5;
+      if (!hB) tB = 1e5;
+      if (hA || hB) { tSolid = min(tA, tB); got = true; }
     } else {
-      col = col * trB + atB;
-      col = col * trA + atA;
+      // Depois do contato: marcha na união suave das duas.
+      float kb = mix(0.15, 2.2, melt);
+      vec3 oc = ro - mid;
+      float bb = dot(oc, rd);
+      float Rbig = R + D * 0.5 + 0.2;
+      float hh = bb * bb - dot(oc, oc) + Rbig * Rbig;
+      if (hh > 0.0) {
+        float t = max(-bb - sqrt(hh), 0.0);
+        float tEnd = -bb + sqrt(hh);
+        for (int i = 0; i < 48; i++) {
+          float d = fuseSdf(ro + rd * t, cA, cB, R, kb);
+          if (d < 0.002) { got = true; break; }
+          t += d;
+          if (t > tEnd) break;
+        }
+        if (got) tSolid = t;
+      }
     }
-    // Vista do chão: brilho de horizonte e chão escurecendo na distância (perspectiva aérea).
+    if (got) {
+      hit = ro + rd * tSolid;
+      float dA = length(hit - cA) - R;
+      float dB = length(hit - cB) - R;
+      vec3 nA = normalize(hit - cA);
+      vec3 nB = normalize(hit - cB + 1e-4);
+      // Quem domina este ponto (com mistura na emenda).
+      float wB = smoothstep(-0.25, 0.25, dA - dB);
+      vec3 surf;
+      float glowA;
+      float glowB;
+      // As rachaduras nascem no lado de cada Terra que olha para a outra.
+      vec3 faceA = cA + dirAB * R;
+      vec3 faceB = cB - dirAB * R;
+      if (wB < 0.02) {
+        surf = lavaCracks(earthWorld(nA, rd, lig, uTime, 0.0), nA, hit, faceA, spread, 0.0, glowA);
+      } else if (wB > 0.98) {
+        surf = lavaCracks(earthWorld(nB, rd, lig, uTime, 1.7), nB, hit, faceB, spread, 1.7, glowB);
+      } else {
+        vec3 sa = lavaCracks(earthWorld(nA, rd, lig, uTime, 0.0), nA, hit, faceA, spread, 0.0, glowA);
+        vec3 sb = lavaCracks(earthWorld(nB, rd, lig, uTime, 1.7), nB, hit, faceB, spread, 1.7, glowB);
+        surf = mix(sa, sb, wB);
+      }
+      // Emenda: onde uma Terra entra na outra, magma exposto e crosta revirada.
+      float seam = exp(-abs(dA - dB) * mix(3.0, 1.2, melt)) * contactT;
+      vec3 nf = normalize(hit - mid);
+      float churn = fbm3(nf * 3.0 + vec3(0.0, uTime * 0.25, 0.0) + mergeT * 2.0);
+      vec3 magma = heatColor(0.55 + 0.45 * churn) * (1.2 + churn);
+      surf = mix(surf, magma, clamp(seam * (0.6 + churn * 0.6), 0.0, 1.0));
+      // Fundindo: tudo vira magma com placas de crosta escura boiando.
+      vec3 pw = (vec3(noise3(nf * 3.0), noise3(nf * 3.0 + 4.0), noise3(nf * 3.0 + 8.0)) - 0.5) * 0.9;
+      float plates = smoothstep(0.06 + 0.05 * noise3(nf * 9.0), 0.0, crack3(nf * 2.6 + pw + vec3(uTime * 0.05, 0.0, 0.0)));
+      vec3 molten = mix(vec3(0.07, 0.03, 0.025) * (0.4 + max(dot(nf, lig), 0.0)), heatColor(0.6 + 0.4 * churn) * 1.4, max(plates, smoothstep(0.55, 0.8, churn)));
+      surf = mix(surf, molten, melt);
+      float rimF = pow(1.0 - max(dot(nf, -rd), 0.0), 3.0);
+      surf += heatColor(0.6) * rimF * (spread * 0.25 + melt * 0.6);
+      // Atmosfera em volume (só enquanto as Terras ainda existem inteiras).
+      float atmoK = 1.0 - smoothstep(0.36, 0.5, k);
+      if (atmoK > 0.01) {
+        float trA;
+        float trB;
+        vec3 atA = atmosphere(ro, rd, cA, R, lig, tSolid, trA) * (1.0 - skyAmt * 0.85);
+        vec3 atB = atmosphere(ro, rd, cB, R, lig, tSolid, trB);
+        surf = mix(surf, surf * trA * trB + atA + atB, atmoK);
+      }
+      col = mix(col, surf, planetOn);
+    } else if (k < 0.5) {
+      // Halo de atmosfera em volta das Terras no espaço.
+      float trA;
+      float trB;
+      vec3 atA = atmosphere(ro, rd, cA, R, lig, 1e5, trA) * (1.0 - skyAmt * 0.85);
+      vec3 atB = atmosphere(ro, rd, cB, R, lig, 1e5, trB);
+      col = col * trA * trB + (atA + atB) * (1.0 - smoothstep(0.36, 0.5, k));
+    }
+    // Vista do chão: horizonte, perspectiva aérea e a outra Terra atrás do nosso céu.
     col += vec3(0.3, 0.48, 0.85) * exp(-abs(elevS) * 14.0) * skyAmt * 0.35;
-    col = mix(col, col * 0.45 + vec3(0.05, 0.09, 0.16), skyAmt * smoothstep(0.0, -0.08, elevS));
-    // Vista do chão, a outra Terra fica atrás do nosso próprio céu.
-    col = mix(col, col * 0.75 + vec3(0.12, 0.25, 0.5) * 0.25, skyAmt * 0.3 * cover);
-    col *= 1.0 - gone;
-    // A Terra que vem no céu fica um pouco fora de foco enquanto estamos no chão.
-    gCoc = max(gCoc, skyAmt * 0.35 * cover);
+    col = mix(col, col * 0.75 + vec3(0.12, 0.25, 0.5) * 0.25, skyAmt * 0.3 * float(got));
+    gCoc = max(gCoc, skyAmt * 0.35 * float(got));
   }
 
   // Chão com relevo de verdade enquanto a câmera está na superfície.
@@ -1097,110 +1193,81 @@ vec3 sceneCollision(vec2 uv, float k) {
     vec3 horizon = vec3(0.16, 0.26, 0.48);
     vec3 terr = terrainView(ro, rd, cA, R, n0, lig, horizon, tT);
     if (tT > 0.0) {
+      // O céu fica vermelho com a outra Terra rachando lá em cima.
+      terr += vec3(0.25, 0.06, 0.02) * spread * 0.4;
       col = mix(col, terr, skyAmt);
-      // Montanhas na frente ficam um pouco fora de foco.
+      tSolid = min(tSolid, tT);
       gCoc = max(gCoc, skyAmt * smoothstep(0.08, 0.0, tT) * 0.5);
     }
   }
 
-  // Cortina de material ejetado: filamentos que saem do ponto de choque para os lados
-  // (perpendicular à rota entre as Terras), quentes na base e com fumaça escura na ponta.
-  float ejT = smoothstep(0.36, 0.62, k);
-  if (ejT > 0.001 && ejT < 0.999) {
-    vec3 sA = cA - ro;
-    vec3 sB = cB - ro;
-    vec2 pA = vec2(dot(sA, rt), dot(sA, up)) / max(dot(sA, fw), 0.1);
-    vec2 pB = vec2(dot(sB, rt), dot(sB, up)) / max(dot(sB, fw), 0.1);
-    vec2 ax = normalize(pB - pA + vec2(1e-4));
-    vec2 dir = dv / (dc + 1e-4);
-    float perp = abs(dir.x * ax.y - dir.y * ax.x);
-    float spread = pow(perp, 1.6) * 0.85 + 0.15;
-    float front = ejT * 1.9 * spread;
-    float lr = dc / max(front, 1e-3);
-    vec2 dir2 = rot(log(dc + 0.05) * 0.5 * (hash2(floor(dir * 5.0)) - 0.5)) * dir;
-    vec2 dk = dir2 * 9.0;
-    float fil = noise(dk + vec2(0.0, log(dc + 0.02) * 1.5 - ejT * 3.0)) * 0.65 + noise(dk * 2.3 + vec2(ejT * 2.0, log(dc + 0.02) * 3.0)) * 0.35;
-    // Mistura raios com nuvens de detritos em pedaços que crescem junto com a frente.
-    vec2 ep = dv / max(front, 1e-3);
-    float clump = noise(ep * 3.5 + 7.0) * 0.6 + noise(ep * 8.0 - ejT * 2.0) * 0.4;
-    fil = smoothstep(0.42, 0.85, clump * 0.72 + fil * 0.28);
-    float body = smoothstep(1.0, 0.45 + 0.3 * noise(dk * 0.7 + 3.0), lr) * smoothstep(0.0, 0.12, dc) * fil;
-    float temp = clamp((1.0 - lr) * 1.2 - ejT * 0.6, 0.0, 1.0);
-    float life = 1.0 - smoothstep(0.45, 0.95, ejT);
-    col = mix(col, col * 0.25, body * smoothstep(0.4, 0.9, lr) * 0.8 * life);
-    col += heatColor(temp) * body * (0.6 + 1.6 * temp) * life;
-    gCoc = max(gCoc, body * 0.2 * life);
-  }
-
-  // Anel incandescente com braço de detritos, onde as duas Terras viram uma coisa só.
-  if (syn > 0.02) {
-    vec3 N = normalize(vec3(-0.4, 1.0, 0.15));
-    vec3 b1 = normalize(cross(N, vec3(0.0, 0.0, 1.0)));
+  // ---- Cinturão de fogo na emenda: volume em forma de anel em volta do contato ----
+  if (fireT > 0.01) {
+    vec3 N = dirAB;
+    vec3 b1 = normalize(cross(N, vec3(1.0, 0.0, 0.0)));
     vec3 b2 = cross(N, b1);
-    float Rt = mix(1.4, 4.2, smoothstep(0.44, 0.7, k));
-    float cool = smoothstep(0.5, 0.8, k);
-    vec3 oc = ro - mid;
+    float tube = 0.35 + 1.4 * fireT;
+    float Rb0 = ringR + tube * 1.6;
+    vec3 oc = ro - seamC;
     float bb = dot(oc, rd);
-    float bigR = Rt * 2.6;
-    float hh = bb * bb - dot(oc, oc) + bigR * bigR;
+    float hh = bb * bb - dot(oc, oc) + Rb0 * Rb0;
     if (hh > 0.0) {
       float t0 = max(-bb - sqrt(hh), 0.0);
-      float t1 = -bb + sqrt(hh);
-      float st = (t1 - t0) / float(SYN_STEPS);
-      float tr = 1.0;
-      for (int i = 0; i < SYN_STEPS; i++) {
-        vec3 p = ro + rd * (t0 + st * (float(i) + 0.5)) - mid;
-        float hgt = dot(p, N);
-        vec2 pl = vec2(dot(p, b1), dot(p, b2));
-        float r = length(pl);
-        float ang = uTime * 0.35 / (0.5 + r * 0.3);
-        pl = rot(ang) * pl;
-        float torus = exp(-(pow(r - Rt, 2.0) + hgt * hgt * 6.0) / (0.9 + Rt * 0.25));
-        float phi = atan(pl.y, pl.x);
-        float arm = pow(max(0.0, sin(phi - log(max(r, 0.2)) * 3.0)), 6.0) * exp(-hgt * hgt * 10.0) * smoothstep(Rt * 0.6, Rt * 1.1, r) * exp(-(r - Rt) * 0.35);
-        float nd = noise3(vec3(pl * 1.3, hgt * 2.0 + uTime * 0.1)) * 0.6 + noise3(vec3(pl * 3.7, hgt * 5.0 - uTime * 0.2)) * 0.3 + noise3(vec3(pl * 9.0, hgt * 9.0)) * 0.1;
-        float detail = 0.15 + 1.5 * smoothstep(0.3, 0.8, nd);
-        float dens = (torus + arm * 0.8) * detail * syn;
-        float temp = (1.0 - cool) * (0.4 + 0.6 * exp(-abs(r - Rt) * 0.9)) * smoothstep(0.35, 0.9, nd + 0.15);
-        col += tr * heatColor(temp) * dens * st * 0.5 * (0.25 + 1.4 * temp);
-        tr *= exp(-dens * st * (0.35 + 0.5 * (1.0 - temp)));
+      float t1 = min(-bb + sqrt(hh), tSolid);
+      if (t1 > t0) {
+        float st = (t1 - t0) / float(SYN_STEPS);
+        float tr = 1.0;
+        vec3 acc = vec3(0.0);
+        for (int i = 0; i < SYN_STEPS; i++) {
+          vec3 p = ro + rd * (t0 + st * (float(i) + 0.5)) - seamC;
+          float hgt = dot(p, N);
+          vec2 pl = vec2(dot(p, b1), dot(p, b2));
+          float r = length(pl);
+          // O fogo sobe para fora do anel, em rolos.
+          float outward = r - ringR;
+          vec3 fq = vec3(pl * 0.9, hgt * 1.6) - vec3(normalize(pl + 1e-4) * uTime * 0.6, 0.0);
+          float billow = noise3(fq * 1.2) * 0.6 + noise3(fq * 2.7 + 3.0) * 0.4;
+          float shape = exp(-(hgt * hgt) / (tube * tube * 0.5)) * smoothstep(-0.4, 0.2, outward) * exp(-max(outward, 0.0) / tube);
+          float dens = shape * smoothstep(0.35, 0.75, billow) * 3.0 * fireT;
+          float temp = clamp(1.0 - max(outward, 0.0) / (tube * 1.2) + (billow - 0.5) * 0.6, 0.0, 1.0);
+          acc += tr * heatColor(temp) * dens * st * (0.3 + 1.8 * temp);
+          tr *= exp(-dens * st * (0.6 + 1.2 * (1.0 - temp)));
+          if (tr < 0.02) break;
+        }
+        col = col * tr + acc;
+        gCoc = max(gCoc, (1.0 - tr) * 0.15);
       }
-      col *= mix(1.0, tr, syn);
     }
   }
 
-  // Destroços em 3D: pedaços de rocha com volume, lançados do choque no plano
-  // perpendicular à rota; os mais perto passam grandes e fora de foco, e no fim
-  // voltam a orbitar o centro onde o mundo bélico se forma.
-  float ej = smoothstep(0.38, 0.6, k);
+  // ---- Destroços: rochas saindo da emenda e, no fim, orbitando o mundo novo ----
+  float ej = smoothstep(0.37, 0.6, k);
   if (ej > 0.001) {
     for (int i = 0; i < PARTICLES; i++) {
       float fi = float(i);
       vec3 hd = vec3(hash2(vec2(fi, 3.0)), hash2(vec2(fi, 9.0)), hash2(vec2(fi, 17.0))) - 0.5;
-      vec3 d3 = normalize(hd - dirAB * dot(hd, dirAB) * 0.8 + 1e-4);
+      vec3 d3 = normalize(hd - dirAB * dot(hd, dirAB) * 0.85 + 1e-4);
       float sp = 0.4 + hash2(vec2(fi, 5.0)) * 1.6;
-      vec3 P = mid + d3 * ej * sp * 6.5;
-      // Volta em órbita para o centro.
-      vec3 orb = mid + normalize(d3 + vec3(0.0, sin(fi) * 0.2, 0.0)) * (2.4 + hash2(vec2(fi, 21.0)) * 1.2);
-      orb = mid + vec3(rot(form * (2.0 + sp) + uTime * 0.1) * (orb - mid).xz, (orb - mid).y).xzy;
-      P = mix(P, orb, form);
+      vec3 P = seamC + d3 * (ringR + ej * sp * 5.0);
+      vec3 orb = mid + normalize(d3 + vec3(0.0, sin(fi) * 0.2, 0.0)) * (R * 1.15 + hash2(vec2(fi, 21.0)) * 1.4);
+      orb = mid + vec3(rot(cool * (2.0 + sp) + uTime * 0.1) * (orb - mid).xz, (orb - mid).y).xzy;
+      P = mix(P, orb, cool);
       vec3 v = P - ro;
       float z = dot(v, fw);
-      if (z > 0.3) {
+      if (z > 0.3 && z < tSolid + 0.5) {
         vec2 sp2 = vec2(dot(v, rt), dot(v, up)) / z * focal;
         float rad = (0.06 + 0.2 * pow(hash2(vec2(fi, 13.0)), 2.0)) * focal / z;
         vec2 qd = (uv - sp2) / rad;
-        // Contorno irregular: raio muda com o ângulo.
         float ang = dot(normalize(qd + 1e-4), vec2(0.8, 0.6)) * 3.0 + fi;
         float edge = 1.0 + 0.5 * (noise(vec2(ang, fi)) - 0.5) + 0.3 * (noise(qd * 2.5 + fi) - 0.5);
         float l = length(qd);
         if (l < edge) {
           vec3 nr = normalize(vec3(qd / edge, sqrt(max(0.0, 1.0 - l * l / (edge * edge)))) + vec3(noise(qd * 5.0 + fi) - 0.5, noise(qd * 5.0 - fi) - 0.5, 0.0) * 0.6);
           vec3 nw = normalize(nr.x * rt + nr.y * up - nr.z * fw);
-          vec3 toFire = normalize(mid - P);
-          float hot = 1.0 - smoothstep(0.0, 0.7, ej + form * 0.5);
+          vec3 toFire = normalize(seamC - P);
+          float hot = 1.0 - smoothstep(0.0, 0.7, ej + cool * 0.5);
           vec3 rockC = vec3(0.09, 0.08, 0.075) * (max(dot(nw, lig), 0.0) * 1.4 + 0.08);
-          rockC += heatColor(0.7) * max(dot(nw, toFire), 0.0) * (0.25 + hot * 0.9) * (1.0 - form * 0.6);
+          rockC += heatColor(0.7) * max(dot(nw, toFire), 0.0) * (0.25 + hot * 0.9) * (1.0 - cool * 0.6);
           rockC += heatColor(0.6 + hot * 0.3) * hot * smoothstep(0.6, 1.0, l / edge) * 0.8;
           float a = smoothstep(edge, edge * 0.85, l) * (1.0 - fade);
           col = mix(col, rockC, a);
@@ -1210,12 +1277,10 @@ vec3 sceneCollision(vec2 uv, float k) {
     }
   }
 
-  // O mundo bélico se condensa no centro, com geometria de verdade e luz de estúdio.
+  // ---- O magma esfria em pedra branca com ouro nas fendas: o mundo bélico ----
   if (form > 0.001) {
-    float Rb = 2.1 * form;
-    float glowHeat = 1.0 - smoothstep(0.68, 0.82, k);
-    // Fundo de estúdio cinza bem suave atrás dele, como na foto de referência.
-    float studio = smoothstep(0.7, 0.8, k);
+    float Rb = R;
+    float studio = smoothstep(0.72, 0.8, k);
     col = mix(col, mix(vec3(0.05, 0.05, 0.055), vec3(0.17, 0.17, 0.18), exp(-dc * 1.2)), studio * 0.85);
     vec3 hp;
     if (belicoHit(ro, rd, mid, Rb, hp)) {
@@ -1223,20 +1288,26 @@ vec3 sceneCollision(vec2 uv, float k) {
       rp.xz = rot(uTime * 0.05) * rp.xz;
       vec3 rr = rd;
       rr.xz = rot(uTime * 0.05) * rr.xz;
-      vec3 st = belicoShade(rp, rr, Rb, 0.15 + glowHeat * 0.9);
+      vec3 st = belicoShade(rp, rr, Rb, 0.15 + (1.0 - cool) * 0.9);
+      // Ainda quente: crosta escura com lava nas mesmas fendas que depois viram ouro.
+      vec3 n0b = normalize(rp);
+      vec4 det = belicoDetail(n0b);
+      float cutH = belicoCutFast(n0b);
+      float lavaM = max(smoothstep(0.04, 0.0, det.x), smoothstep(0.3, 0.6, cutH));
+      float churn = fbm3(n0b * 3.0 + vec3(0.0, uTime * 0.25, 0.0));
+      vec3 hotCol = mix(vec3(0.08, 0.035, 0.03) * (0.5 + max(dot(normalize(hp), lig), 0.0)), heatColor(0.65 + 0.35 * churn) * 1.5, lavaM);
+      st = mix(hotCol, st, cool);
       float ndv = max(dot(normalize(hp), -rd), 0.0);
-      st += heatColor(0.8) * pow(1.0 - ndv, 3.0) * glowHeat * glowHeat * 0.8;
-      col = mix(col, st, smoothstep(0.0, 0.12, form));
+      st += heatColor(0.8) * pow(1.0 - ndv, 3.0) * (1.0 - cool) * 0.8;
+      col = mix(col, st, form);
     }
     float gS = length(cross(mid - ro, rd)) - Rb;
-    col += vec3(1.0, 0.82, 0.5) * exp(-max(gS, 0.0) * 3.0) * 0.25 * form * (1.0 - studio * 0.85);
+    col += vec3(1.0, 0.6, 0.25) * exp(-max(gS, 0.0) * 3.0) * 0.3 * form * (1.0 - studio * 0.85);
   }
 
-  // Clarão curto e quente no auge, sem estourar a tela; no fim, o preto absoluto.
-  float flash = smoothstep(0.455, 0.47, k) * (1.0 - smoothstep(0.47, 0.5, k));
-  col += heatColor(0.95) * flash * (0.05 + exp(-dc * 2.2) * 1.1);
-  // Depois do clarão, um instante de quase escuro antes do anel acender.
-  col *= 1.0 - 0.8 * smoothstep(0.49, 0.505, k) * (1.0 - smoothstep(0.505, 0.54, k));
+  // Clarão curto no contato.
+  float flash = smoothstep(0.355, 0.365, k) * (1.0 - smoothstep(0.365, 0.4, k));
+  col += heatColor(0.95) * flash * (0.04 + exp(-dc * 2.4) * 0.9);
   col *= 1.0 - fade;
   return col;
 }
