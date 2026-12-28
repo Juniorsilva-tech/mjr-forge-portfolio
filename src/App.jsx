@@ -167,8 +167,8 @@ function useMedia(query) {
 function useWindow(progress, [a, b, c, d]) {
   const opacity = useTransform(progress, v => (v <= a || v >= d ? 0 : v < b ? (v - a) / (b - a) : v <= c ? 1 : (d - v) / (d - c)))
   const y = useTransform(progress, [a, b, c, d], [60, 0, 0, -60])
-  const rotateX = useTransform(progress, [a, b, c, d], [-28, 0, 0, 22])
-  const z = useTransform(progress, [a, b, c, d], [-240, 0, 0, 180])
+  const rotateX = useTransform(progress, [a, b, c, d], [-28, 0, 0, 14])
+  const z = useTransform(progress, [a, b, c, d], [-240, 0, 0, -160])
   return { opacity, y, rotateX, z }
 }
 
@@ -313,32 +313,34 @@ function Shard({ char, index, progress, range }) {
   )
 }
 
-// Fechamento: depois da colisão tudo apaga e o mundo bélico fala, em pedra branca rachada com ouro.
-// Primeiro "Nada sobrevive." sozinho no preto; depois a segunda frase se monta com os estilhaços.
+// Fechamento: o mundo bélico fica na tela e vai para um lado; a frase entra deslizando pelo
+// outro, em pedra branca rachada com ouro. Depois vêm a assinatura e o contato.
 function WarWorld({ progress, motionOn }) {
-  const veil = useRamp(progress, [0.94, 0.952], [0, 1])
-  const visibility = useTransform(progress, v => (v > 0.94 ? 'visible' : 'hidden'))
-  const firstOpacity = useRamp(progress, [0.948, 0.958], [0, 1])
-  const firstScale = useTransform(progress, [0.948, 0.97], [1.12, 1])
-  const secondRange = [0.96, 0.978]
+  const visibility = useTransform(progress, v => (v > 0.935 ? 'visible' : 'hidden'))
+  const shade = useRamp(progress, [0.935, 0.955], [0, 1])
+  const firstOpacity = useRamp(progress, [0.945, 0.958], [0, 1])
+  const firstX = useTransform(progress, [0.945, 0.962], ['-12vw', '0vw'])
+  const secondRange = [0.958, 0.975]
   const secondOpacity = useRamp(progress, secondRange, [0, 1])
-  const endOpacity = useRamp(progress, [0.978, 0.986], [0, 1])
+  const endOpacity = useRamp(progress, [0.975, 0.985], [0, 1])
+  const endX = useTransform(progress, [0.975, 0.988], ['-6vw', '0vw'])
   const second = 'Apenas o que eu construo.'
 
   return (
     <motion.div style={{ visibility }} className="absolute inset-0">
-      <motion.div style={{ opacity: veil }} className="absolute inset-0 bg-black" aria-hidden="true" />
-      <div className="relative flex h-full flex-col items-center justify-center px-5 pb-16 text-center">
+      {/* Só o lado do texto escurece, para a frase ler bem sem apagar o planeta. */}
+      <motion.div style={{ opacity: shade }} className="war-shade absolute inset-0" aria-hidden="true" />
+      <div className="relative flex h-full flex-col justify-end px-5 pb-24 text-center sm:justify-center sm:pb-0 sm:pl-[6vw] sm:pr-[48vw] sm:text-left">
         <h2 className="font-display font-normal uppercase leading-[0.92] tracking-[0.01em]">
           <motion.span
-            style={{ opacity: firstOpacity, scale: motionOn ? firstScale : 1 }}
-            className="stone-type stone-relief block text-[clamp(3.6rem,12.5vw,12rem)]"
+            style={{ opacity: firstOpacity, x: motionOn ? firstX : 0 }}
+            className="stone-type stone-relief block text-[clamp(3rem,8.4vw,9rem)]"
           >
             Nada sobrevive.
           </motion.span>
           <span className="sr-only">{second}</span>
           {motionOn ? (
-            <span className="stone-relief mt-4 block text-[clamp(1.9rem,6vw,5.6rem)] sm:mt-6" aria-hidden="true">
+            <span className="stone-relief mt-4 block text-[clamp(1.7rem,4.2vw,4.4rem)] sm:mt-6" aria-hidden="true">
               {second.split('').map((char, index) => (
                 <Shard key={index} char={char} index={index} progress={progress} range={secondRange} />
               ))}
@@ -346,22 +348,21 @@ function WarWorld({ progress, motionOn }) {
           ) : (
             <motion.span
               style={{ opacity: secondOpacity }}
-              className="stone-type stone-relief mt-4 block text-[clamp(1.9rem,6vw,5.6rem)] sm:mt-6"
+              className="stone-type stone-relief mt-4 block text-[clamp(1.7rem,4.2vw,4.4rem)] sm:mt-6"
               aria-hidden="true"
             >
               {second}
             </motion.span>
           )}
         </h2>
-        <motion.div style={{ opacity: endOpacity }} className="flex flex-col items-center">
-          <p className="mt-10 flex items-center gap-3 font-display text-2xl italic text-gold sm:text-3xl">
+        <motion.div style={{ opacity: endOpacity, x: motionOn ? endX : 0 }} className="flex flex-col items-center sm:items-start">
+          <p className="mt-8 flex items-center gap-3 font-display text-2xl italic text-gold sm:text-3xl">
             <span aria-hidden="true" className="h-px w-10 bg-gold/70" />
             Junior Silva
-            <span aria-hidden="true" className="h-px w-10 bg-gold/70" />
           </p>
           <a
             href="#contato"
-            className="mt-7 inline-flex items-center gap-2 rounded-full border border-gold/60 px-6 py-3 text-sm font-semibold text-stone transition hover:border-gold hover:bg-gold hover:text-black"
+            className="mt-6 inline-flex items-center gap-2 rounded-full border border-gold/60 px-6 py-3 text-sm font-semibold text-stone transition hover:border-gold hover:bg-gold hover:text-black"
           >
             Falar com o Junior
             <Icon name="down" className="h-4 w-4" />

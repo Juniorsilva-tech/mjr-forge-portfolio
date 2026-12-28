@@ -67,14 +67,14 @@ button:focus-visible {
 .cosmos[data-scene='2'] .cosmos-poster { background-image: url('/poster-2-desktop.webp'); }
 .cosmos[data-scene='3'] .cosmos-poster { background-image: url('/poster-3-desktop.webp'); }
 .cosmos[data-scene='4'] .cosmos-poster { background-image: url('/poster-4-desktop.webp'); }
-.cosmos[data-scene='5'] .cosmos-poster { background-image: none; background-color: #000; }
+.cosmos[data-scene='5'] .cosmos-poster { background-image: url('/poster-5-desktop.webp'); }
 
 @media (max-aspect-ratio: 1/1) {
   .cosmos[data-scene='1'] .cosmos-poster { background-image: url('/poster-1-mobile.webp'); }
   .cosmos[data-scene='2'] .cosmos-poster { background-image: url('/poster-2-mobile.webp'); }
   .cosmos[data-scene='3'] .cosmos-poster { background-image: url('/poster-3-mobile.webp'); }
   .cosmos[data-scene='4'] .cosmos-poster { background-image: url('/poster-4-mobile.webp'); }
-  .cosmos[data-scene='5'] .cosmos-poster { background-image: none; }
+  .cosmos[data-scene='5'] .cosmos-poster { background-image: url('/poster-5-mobile.webp'); }
 }
 
 .cosmos-canvas {
@@ -162,4 +162,10 @@ button:focus-visible {
   .cosmos[data-waiting='2'] .cosmos-poster { background-image: url('/poster-2-mobile.webp'); }
   .cosmos[data-waiting='3'] .cosmos-poster { background-image: url('/poster-3-mobile.webp'); }
   .cosmos[data-waiting='4'] .cosmos-poster { background-image: url('/poster-4-mobile.webp'); }
+}
+
+/* Fechamento: escurece só o lado do texto (esquerda no computador, embaixo no celular). */
+.war-shade { background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.35) 45%, transparent 70%); }
+@media (min-width: 640px) {
+  .war-shade { background: linear-gradient(to right, rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.45) 40%, transparent 62%); }
 }

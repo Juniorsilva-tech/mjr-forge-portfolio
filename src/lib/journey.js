@@ -40,6 +40,7 @@ uniform float uWarp;
 #define SHADOW_STEPS ${shadowSteps}
 #define EARTH_RELIEF ${relief}
 #define TERRAIN_STEPS ${terrainSteps}
+#define CITY_STEPS ${terrainSteps}
 #define B0 ${SCENE_BOUNDS[0].toFixed(3)}
 #define B1 ${SCENE_BOUNDS[1].toFixed(3)}
 #define B2 ${SCENE_BOUNDS[2].toFixed(3)}
@@ -714,15 +715,15 @@ float belicoCut(vec3 n) {
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.012 * noise3(q * 13.0);
   float deep = smoothstep(w, w * 0.3, big);
   // Fragmentos de ouro com geometria no fundo das fendas: células domadas que sobem do fundo.
-  float nug = crack3(q * 9.0 + 2.0);
+  float nug = crack3(q * 5.0 + 2.0);
   deep -= deep * smoothstep(0.0, 0.35, nug) * 0.32;
   // Placas: cada uma numa altura, separadas por sulcos em V (dão espessura às bordas).
   vec2 pc = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3);
   float groove = smoothstep(0.06, 0.0, pc.x);
   float plate = pc.y * 0.07 * smoothstep(0.0, 0.08, pc.x);
   // Lascas: buracos rasos e bordas quebradas, mais fortes perto dos sulcos.
-  float pit = smoothstep(0.62, 0.9, noise3(q * 11.0)) * 0.05;
-  float chips = (abs(noise3(q * 5.0) - 0.5) * 0.05 + noise3(q * 19.0) * 0.015) * (1.0 + groove * 3.0);
+  float pit = smoothstep(0.7, 0.95, noise3(q * 11.0)) * 0.015;
+  float chips = (abs(noise3(q * 5.0) - 0.5) * 0.022 + noise3(q * 19.0) * 0.004) * (1.0 + groove * 3.0);
   return max(deep, groove * 0.36 + plate) + chips + pit;
 }
 
@@ -813,7 +814,7 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   vec3 q = n0 * 1.6;
   // Textura de pedra áspera só na luz (normal com microrrelevo).
   float shadow = belicoShadow(p + nrm * 0.004 * Rb, key, Rb);
-  nrm = normalize(nrm + (vec3(noise3(q * 26.0), noise3(q * 26.0 + 4.0), noise3(q * 26.0 + 8.0)) - 0.5) * 0.12);
+  nrm = normalize(nrm + (vec3(noise3(q * 26.0), noise3(q * 26.0 + 4.0), noise3(q * 26.0 + 8.0)) - 0.5) * 0.025);
   float ndv = max(dot(nrm, -rd), 0.0);
 
   // Fundo das fendas: ouro em fragmentos facetados, com brilho próprio.
@@ -821,16 +822,20 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   float seamGold = smoothstep(0.03 + 0.02 * noise3(q * 9.0), 0.004, det.x);
   float deepM = det.y;
   float goldness = max(smoothstep(0.45, 0.8, deepM) * smoothstep(0.25, 0.5, cut), seamGold);
-  vec3 cellId = floor(q * 44.0 + (noise3(q * 30.0) - 0.5) * 1.5);
+  vec3 cellId = floor(q * 16.0 + (noise3(q * 12.0) - 0.5) * 1.2);
   float facet = hash(cellId);
-  vec3 fn = normalize(nrm + (vec3(hash(cellId + 1.3), hash(cellId + 2.7), hash(cellId + 4.1)) - 0.5) * 0.9);
-  float gspec = pow(max(dot(reflect(-key, fn), -rd), 0.0), 24.0);
+  vec3 fn = normalize(nrm + (vec3(hash(cellId + 1.3), hash(cellId + 2.7), hash(cellId + 4.1)) - 0.5) * 0.35);
+  float gspec = pow(max(dot(reflect(-key, fn), -rd), 0.0), 60.0);
+  // Reflexo de estúdio: uma caixa de luz grande em cima e um rebatedor suave de lado.
+  vec3 refl = reflect(rd, fn);
+  float env = smoothstep(0.15, 0.85, refl.y) * 1.6 + smoothstep(0.4, 0.95, dot(refl, normalize(vec3(-0.8, 0.2, -0.3)))) * 0.7 + 0.08;
   vec3 gold = mix(vec3(0.6, 0.38, 0.1), vec3(1.0, 0.82, 0.42), facet);
-  vec3 goldCol = gold * (0.25 + max(dot(fn, key), 0.0) * 0.9) + vec3(1.0, 0.9, 0.65) * gspec * 1.6;
+  vec3 goldCol = gold * (0.12 + max(dot(fn, key), 0.0) * 0.45) + gold * env * 0.95 + vec3(1.0, 0.92, 0.7) * gspec * 3.0;
   goldCol += gold * (0.25 + heat) * 0.9;
 
   // Pedra: branca, com manchas leves, luz de estúdio suave e borda acesa por trás.
-  vec3 stone = vec3(1.0, 0.99, 0.97) * (0.92 + 0.08 * fbm3(q * 4.0)) * (0.94 + 0.06 * noise3(q * 1.3));
+  float vein = smoothstep(0.025, 0.0, abs(fbm3(q * 1.8 + vec3(fbm3(q * 1.2), 0.0, 0.0)) - 0.5));
+  vec3 stone = vec3(0.98, 0.975, 0.96) * (0.96 + 0.04 * noise3(q * 3.0)) * (1.0 - vein * 0.1);
   float dif = max(dot(nrm, key), 0.0);
   float wrap = dot(nrm, key) * 0.5 + 0.5;
   vec3 stoneCol = stone * (dif * 1.5 * shadow + wrap * 0.6 * mix(0.65, 1.0, shadow) + max(dot(nrm, fill), 0.0) * 0.35 + 0.26);
@@ -1012,6 +1017,121 @@ vec3 lavaCracks(vec3 col, vec3 n, vec3 p, vec3 contact, float spread, float seed
   return col;
 }
 
+// Cidade procedural vista da rua, ao anoitecer: quarteirões numa grade (percorrida célula a
+// célula, só o necessário), prédios com janelas acesas, ruas com postes e faróis, névoa
+// entre os prédios. A luz azulada vem da outra Terra no céu.
+float cityHeight(vec2 cell) {
+  float h1 = hash2(cell + 3.7);
+  float h = 0.35 + 1.1 * h1 * h1;
+  if (hash2(cell + 11.3) > 0.93) h += 1.0 + 1.6 * hash2(cell + 5.1);
+  // Mais alto ao longe (o centro da cidade), sem tampar o céu perto da câmera.
+  return h * (1.0 + 0.05 * clamp(cell.y - 4.0, 0.0, 20.0));
+}
+
+bool cityStreet(vec2 cell) {
+  // Praça aberta em volta da câmera, para ver o céu; em volta, quarteirões e avenidas.
+  if (abs(cell.x) < 4.5 && cell.y > -4.5 && cell.y < 3.5) return true;
+  return mod(cell.x, 4.0) < 0.5 || mod(cell.y, 6.0) < 0.5;
+}
+
+vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, out float hitT) {
+  vec3 fz = normalize(toward - up * dot(toward, up));
+  vec3 fx = cross(up, fz);
+  vec3 rd = vec3(dot(rdW, fx), dot(rdW, up), dot(rdW, fz));
+  vec3 ld = normalize(vec3(dot(lightDir, fx), dot(lightDir, up), dot(lightDir, fz)));
+  vec3 ro = vec3(0.5, 0.32, 0.2);
+  hitT = -1.0;
+  vec2 cell = floor(ro.xz);
+  vec2 sgn = vec2(rd.x >= 0.0 ? 1.0 : -1.0, rd.z >= 0.0 ? 1.0 : -1.0);
+  vec2 inv = 1.0 / max(abs(rd.xz), vec2(1e-4));
+  vec2 tMax = ((cell + max(sgn, 0.0)) - ro.xz) * sgn * inv;
+  float tHit = 1e5;
+  vec3 nHit = vec3(0.0);
+  vec2 cHit = vec2(0.0);
+  float hHit = 0.0;
+  for (int i = 0; i < CITY_STEPS; i++) {
+    if (!cityStreet(cell)) {
+      float h = cityHeight(cell);
+      vec3 bmin = vec3(cell.x + 0.1, 0.0, cell.y + 0.1);
+      vec3 bmax = vec3(cell.x + 0.9, h, cell.y + 0.9);
+      vec3 t0 = (bmin - ro) / rd;
+      vec3 t1 = (bmax - ro) / rd;
+      vec3 tn = min(t0, t1);
+      vec3 tf = max(t0, t1);
+      float tEnter = max(max(tn.x, tn.y), tn.z);
+      float tExit = min(min(tf.x, tf.y), tf.z);
+      if (tExit > max(tEnter, 0.0)) {
+        tHit = tEnter;
+        nHit = tEnter == tn.x ? vec3(-sign(rd.x), 0.0, 0.0) : (tEnter == tn.y ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, -sign(rd.z)));
+        cHit = cell;
+        hHit = h;
+        break;
+      }
+    }
+    float tNext = min(tMax.x, tMax.y);
+    // Já passou por cima de tudo subindo: céu.
+    if (ro.y + rd.y * tNext > 14.0 && rd.y > 0.0) break;
+    if (tNext > 70.0) break;
+    if (tMax.x < tMax.y) { tMax.x += inv.x; cell.x += sgn.x; } else { tMax.y += inv.y; cell.y += sgn.y; }
+  }
+  // Chão da rua.
+  float tg = rd.y < 0.0 ? -ro.y / rd.y : 1e5;
+  vec3 col;
+  float t;
+  if (tg < tHit) {
+    t = tg;
+    vec3 p = ro + rd * t;
+    // Asfalto escuro, faixas de postes e faróis andando pelas avenidas.
+    vec2 g = p.xz;
+    float onAveX = 1.0 - smoothstep(0.0, 0.08, abs(fract(g.x / 4.0 + 0.5) - 0.5) * 4.0 - 0.32);
+    float onAveZ = 1.0 - smoothstep(0.0, 0.08, abs(fract(g.y / 6.0 + 0.5) - 0.5) * 6.0 - 0.32);
+    col = vec3(0.012, 0.013, 0.018);
+    float lampZ = smoothstep(0.08, 0.0, abs(fract(g.y * 1.5) - 0.5) - 0.38) * onAveX;
+    float lampX = smoothstep(0.08, 0.0, abs(fract(g.x * 1.5) - 0.5) - 0.38) * onAveZ;
+    col += vec3(1.0, 0.62, 0.28) * (lampZ + lampX) * 0.25;
+    float lane = fract(g.x / 4.0 + 0.5) - 0.5;
+    float carsA = step(0.82, fract(g.y * 0.9 - uTime * 0.7 + floor(g.x / 4.0) * 0.37)) * smoothstep(0.03, 0.0, abs(lane - 0.03));
+    float carsB = step(0.82, fract(g.y * 0.9 + uTime * 0.55 + floor(g.x / 4.0) * 0.71)) * smoothstep(0.03, 0.0, abs(lane + 0.03));
+    col += (vec3(1.0, 0.92, 0.8) * carsA + vec3(1.0, 0.15, 0.08) * carsB) * onAveX * 0.9;
+    col += vec3(0.25, 0.35, 0.6) * 0.03;
+  } else if (tHit < 1e4) {
+    t = tHit;
+    vec3 p = ro + rd * t;
+    vec3 n = nHit;
+    // Fachada: escura, com a luz azul da Terra no céu e janelas acesas.
+    vec3 base = mix(vec3(0.025, 0.028, 0.04), vec3(0.06, 0.06, 0.07), hash2(cHit + 2.0));
+    float earth = max(dot(n, ld), 0.0);
+    col = base * (0.4 + 0.6 * max(n.y, 0.0)) + vec3(0.28, 0.42, 0.85) * earth * 0.16;
+    if (n.y < 0.5) {
+      float u = abs(n.x) > 0.5 ? p.z : p.x;
+      vec2 wv = vec2(u * 16.0, p.y * 20.0);
+      vec2 wid = floor(wv);
+      vec2 wf = fract(wv);
+      float win = smoothstep(0.12, 0.2, wf.x) * smoothstep(0.88, 0.8, wf.x) * smoothstep(0.18, 0.26, wf.y) * smoothstep(0.84, 0.76, wf.y);
+      float on = step(0.52, hash2(wid + cHit * 13.7));
+      vec3 wc = mix(vec3(1.0, 0.7, 0.38), vec3(0.75, 0.88, 1.0), step(0.75, hash2(wid * 1.3 + cHit)));
+      float far = smoothstep(3.0, 12.0, t);
+      float lit = mix(win * on, 0.22, far);
+      col += wc * lit * 0.55 * smoothstep(hHit, hHit - 0.25, p.y);
+      // Reflexo do céu nas fachadas de vidro.
+      col += skyCol * 0.25 * pow(1.0 - abs(dot(rd, n)), 3.0);
+    } else {
+      // Teto, com luz vermelha nas torres altas.
+      vec2 c = p.xz - (cHit + 0.5);
+      float beacon = smoothstep(0.06, 0.0, length(c)) * step(4.0, hHit) * (0.5 + 0.5 * sin(uTime * 3.0 + cHit.x));
+      col += vec3(1.0, 0.1, 0.05) * beacon * 2.0;
+    }
+    hitT = t;
+  } else {
+    return vec3(0.0);
+  }
+  hitT = t;
+  // Névoa entre os prédios: azulada em cima, quente perto do chão (luz da cidade).
+  vec3 haze = mix(vec3(0.3, 0.2, 0.16) * 0.35, skyCol * 0.8, smoothstep(0.0, 0.25, rd.y));
+  col = mix(col, haze, 1.0 - exp(-t * 0.045));
+  return col;
+}
+
 // Duas esferas que se fundem (união suave): o raio de suavização cresce até virar uma só.
 float fuseSdf(vec3 p, vec3 cA, vec3 cB, float R, float kb) {
   float a = length(p - cA) - R;
@@ -1033,18 +1153,20 @@ vec3 sceneCollision(vec2 uv, float k) {
   float pull = smoothstep(0.18, 0.34, k);
   float contactT = smoothstep(0.34, 0.37, k);
   float mergeT = smoothstep(0.36, 0.66, k);
-  float spread = smoothstep(0.12, 0.58, k);
+  float spread = 0.0;
   float melt = smoothstep(0.45, 0.66, k);
   float form = smoothstep(0.62, 0.7, k);
   float cool = smoothstep(0.64, 0.8, k);
   float fireT = smoothstep(0.35, 0.42, k) * (1.0 - smoothstep(0.62, 0.74, k));
-  float fade = smoothstep(0.81, 0.86, k);
+  float fade = 0.0;
 
   vec3 dirAB = normalize(vec3(0.0, 0.34, 1.0));
   // A outra Terra cresce devagar e no fim avança de uma vez; depois do contato, afunda na primeira.
-  float rush = smoothstep(0.2, 0.36, k);
-  float D = mix(30.0, 12.0, smoothstep(0.0, 0.2, k));
+  float rush = smoothstep(0.24, 0.36, k);
+  float D = mix(10.5, 7.0, smoothstep(0.0, 0.26, k));
   D = mix(D, 2.0 * R, rush * rush * rush);
+  // A força de maré rasga a crosta: as rachaduras só crescem quando as duas se aproximam.
+  spread = max(smoothstep(7.2, 2.0 * R, D) * 0.75, smoothstep(0.36, 0.58, k));
   float sink = mergeT * mergeT * (3.0 - 2.0 * mergeT);
   D = mix(D, 0.0, sink);
   vec3 cA = vec3(0.0);
@@ -1056,15 +1178,20 @@ vec3 sceneCollision(vec2 uv, float k) {
   float ringR = sqrt(max(R * R - D * D * 0.25, 0.0));
 
   // Câmera: no chão da primeira Terra, depois de lado, no espaço; no fim, perto como numa foto.
-  vec3 n0 = normalize(vec3(0.0, 1.0, 0.12));
+  // Câmera numa rua da primeira Terra, com a outra Terra a uns 40 graus acima do horizonte.
+  vec3 n0 = normalize(dirAB * 0.7 + vec3(0.0, 0.7, 0.0));
   vec3 cam0 = n0 * R * 1.012;
   float close = smoothstep(0.68, 0.82, k);
   vec3 cam1 = mid - side * (16.0 + 2.0 * contactT * (1.0 - mergeT) - 5.5 * close) + vec3(0.0, 1.2 - close * 0.8, 0.0);
   float e = pull * pull * (3.0 - 2.0 * pull);
   vec3 ro = mix(cam0, cam1, e) + vec3(uPointer * 0.2, 0.0) * e;
-  vec3 tgt = mix(cB + vec3(0.0, -R * 1.1, 0.0), mid, e);
+  vec3 towardB = normalize(cB - cam0);
+  vec3 hz = normalize(towardB - n0 * dot(towardB, n0));
+  vec3 look0 = cam0 + normalize(hz * 0.88 + n0 * 0.47) * 10.0;
+  vec3 tgt = mix(look0, mid, e);
   vec3 fw = normalize(tgt - ro);
-  vec3 rt = normalize(cross(vec3(0.0, 1.0, 0.0), fw));
+  vec3 upRef = normalize(mix(n0, vec3(0.0, 1.0, 0.0), e));
+  vec3 rt = normalize(cross(upRef, fw));
   vec3 up = cross(fw, rt);
   float focal = mix(1.25, 1.7, e);
 
@@ -1089,7 +1216,7 @@ vec3 sceneCollision(vec2 uv, float k) {
   float dc = length(dv);
 
   vec3 col = starField(rd);
-  float skyAmt = 1.0 - smoothstep(0.0, 0.35, e);
+  float skyAmt = 1.0 - smoothstep(0.0, 0.12, e);
   float elevS = dot(rd, n0);
   col = mix(col, mix(vec3(0.12, 0.25, 0.5), vec3(0.0, 0.01, 0.04), smoothstep(-0.02, 0.45, elevS)) + col * 0.6, skyAmt);
 
@@ -1173,20 +1300,18 @@ vec3 sceneCollision(vec2 uv, float k) {
     // Vista do chão: horizonte, perspectiva aérea e a outra Terra atrás do nosso céu.
     col += vec3(0.3, 0.48, 0.85) * exp(-abs(elevS) * 14.0) * skyAmt * 0.35;
     col = mix(col, col * 0.75 + vec3(0.12, 0.25, 0.5) * 0.25, skyAmt * 0.3 * float(got));
-    gCoc = max(gCoc, skyAmt * 0.35 * float(got));
   }
 
-  // Chão com relevo de verdade enquanto a câmera está na superfície.
+  // A cidade em volta da câmera enquanto estamos no chão.
   if (skyAmt > 0.01) {
-    float tT;
-    vec3 horizon = vec3(0.16, 0.26, 0.48);
-    vec3 terr = terrainView(ro, rd, cA, R, n0, lig, horizon, tT);
-    if (tT > 0.0) {
-      // O céu fica vermelho com a outra Terra rachando lá em cima.
-      terr += vec3(0.25, 0.06, 0.02) * spread * 0.4;
-      col = mix(col, terr, skyAmt);
-      tSolid = min(tSolid, tT);
-      gCoc = max(gCoc, skyAmt * smoothstep(0.08, 0.0, tT) * 0.5);
+    float tC;
+    vec3 sky = mix(vec3(0.12, 0.22, 0.45), vec3(0.02, 0.03, 0.08), smoothstep(0.0, 0.6, elevS));
+    vec3 city = cityView(rd, n0, towardB, normalize(cB - cam0), sky, tC);
+    if (tC > 0.0) {
+      // O céu avermelha com a outra Terra rachando lá em cima.
+      city += vec3(0.25, 0.06, 0.02) * spread * 0.25;
+      col = mix(col, city, skyAmt);
+      tSolid = min(tSolid, 0.5);
     }
   }
 
@@ -1336,6 +1461,8 @@ float textFocus(float p) {
   f = max(f, win(p, B1 + s2 * 0.06, B1 + s2 * 0.22, B1 + s2 * 0.72, B1 + s2 * 0.9));
   f = max(f, win(p, B2 + s3 * 0.06, B2 + s3 * 0.22, B2 + s3 * 0.72, B2 + s3 * 0.9));
   f = max(f, win(p, B3 + s4 * 0.03, B3 + s4 * 0.1, B3 + s4 * 0.22, B3 + s4 * 0.3));
+  // Fechamento: o mundo bélico vai para o lado e a frase ocupa o outro.
+  f = max(f, smoothstep(0.935, 0.955, p));
   return f;
 }
 
@@ -1468,6 +1595,22 @@ vec3 sceneAt(vec2 uv) {
   if (uMix > 0.001) c = mix(c, texture2D(uNext, uv).rgb, uMix);
   return c;
 }
+// Suaviza o serrilhado nas bordas (FXAA simplificado, a partir do brilho dos vizinhos).
+vec3 fxaa(vec2 uv, vec3 c) {
+  vec2 px = 1.0 / uRes;
+  vec3 W = vec3(0.299, 0.587, 0.114);
+  float lN = dot(sceneAt(uv + vec2(0.0, px.y)), W);
+  float lS = dot(sceneAt(uv - vec2(0.0, px.y)), W);
+  float lE = dot(sceneAt(uv + vec2(px.x, 0.0)), W);
+  float lW = dot(sceneAt(uv - vec2(px.x, 0.0)), W);
+  float lM = dot(c, W);
+  float range = max(max(lN, lS), max(max(lE, lW), lM)) - min(min(lN, lS), min(min(lE, lW), lM));
+  if (range < 0.06) return c;
+  vec2 dir = normalize(vec2(-(lN - lS), lE - lW) + 1e-4);
+  vec3 a = sceneAt(uv + dir * px * 0.5) + sceneAt(uv - dir * px * 0.5);
+  vec3 b = sceneAt(uv + dir * px * 1.5) + sceneAt(uv - dir * px * 1.5);
+  return mix(c, (a + b) * 0.25, 0.85);
+}
 float grain(vec2 p) {
   return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
@@ -1477,6 +1620,7 @@ void main() {
   vec4 base = texture2D(uScene, uv);
   vec2 off = d * (0.0025 + 0.012 * uTrans) * uFx;
   vec3 col = vec3(sceneAt(uv - off).r, sceneAt(uv).g, sceneAt(uv + off).b);
+  col = fxaa(uv, col);
   float coc = base.a;
   if (coc > 0.02) {
     vec3 acc = col;
@@ -1842,9 +1986,12 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
   const startTime = performance.now()
   const frameTimes = []
 
+  // No fechamento a cena é quase parada: vale mais resolução para o mundo bélico ficar nítido.
+  let boost = 1
   function resize() {
-    const width = Math.max(1, Math.round(window.innerWidth * scale))
-    const height = Math.max(1, Math.round(window.innerHeight * scale))
+    const s = Math.min(1, scale * boost)
+    const width = Math.max(1, Math.round(window.innerWidth * s))
+    const height = Math.max(1, Math.round(window.innerHeight * s))
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width
       canvas.height = height
@@ -1865,6 +2012,11 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
       progress += (progressTarget - progress) * 0.1
       pointer.x += (pointer.tx - pointer.x) * 0.05
       pointer.y += (pointer.ty - pointer.y) * 0.05
+    }
+    const wantBoost = progress > 0.9 && tier !== 'low' ? 1.45 : 1
+    if (wantBoost !== boost) {
+      boost = wantBoost
+      resize()
     }
     const drawn = renderer.draw(progress, frozen ? 8 : (now - startTime) / 1000, pointer.x, pointer.y)
     frames += 1
