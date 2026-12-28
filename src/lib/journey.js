@@ -1046,7 +1046,7 @@ vec3 lavaCracks(vec3 col, vec3 n, vec3 p, vec3 contact, float spread, float fiss
 float cityHeight(vec2 cell) {
   float h1 = hash2(cell + 3.7);
   float h = 0.35 + 1.1 * h1 * h1;
-  if (hash2(cell + 11.3) > 0.93) h += 1.0 + 1.6 * hash2(cell + 5.1);
+  if (hash2(cell + 11.3) > 0.9) h += 1.0 + 1.8 * hash2(cell + 5.1);
   // Mais alto ao longe (o centro da cidade), sem tampar o céu perto da câmera.
   return h * (1.0 + 0.05 * clamp(cell.y - 4.0, 0.0, 20.0));
 }
@@ -1055,6 +1055,18 @@ bool cityStreet(vec2 cell) {
   // Praça aberta em volta da câmera, para ver o céu; em volta, quarteirões e avenidas.
   if (abs(cell.x) < 4.5 && cell.y > -4.5 && cell.y < 3.5) return true;
   return mod(cell.x, 4.0) < 0.5 || mod(cell.y, 6.0) < 0.5;
+}
+
+// Interseção de raio com caixa; devolve a entrada e a normal.
+float boxHit(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax, out vec3 n) {
+  vec3 t0 = (bmin - ro) / rd;
+  vec3 t1 = (bmax - ro) / rd;
+  vec3 tn = min(t0, t1);
+  vec3 tf = max(t0, t1);
+  float tEnter = max(max(tn.x, tn.y), tn.z);
+  float tExit = min(min(tf.x, tf.y), tf.z);
+  n = tEnter == tn.x ? vec3(-sign(rd.x), 0.0, 0.0) : (tEnter == tn.y ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, -sign(rd.z)));
+  return tExit > max(tEnter, 0.0) ? tEnter : 1e5;
 }
 
 vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, out float hitT) {
@@ -1072,22 +1084,39 @@ vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, out fl
   vec3 nHit = vec3(0.0);
   vec2 cHit = vec2(0.0);
   float hHit = 0.0;
+  vec3 bMinHit = vec3(0.0);
+  vec3 bMaxHit = vec3(1.0);
   for (int i = 0; i < CITY_STEPS; i++) {
     if (!cityStreet(cell)) {
       float h = cityHeight(cell);
-      vec3 bmin = vec3(cell.x + 0.1, 0.0, cell.y + 0.1);
-      vec3 bmax = vec3(cell.x + 0.9, h, cell.y + 0.9);
-      vec3 t0 = (bmin - ro) / rd;
-      vec3 t1 = (bmax - ro) / rd;
-      vec3 tn = min(t0, t1);
-      vec3 tf = max(t0, t1);
-      float tEnter = max(max(tn.x, tn.y), tn.z);
-      float tExit = min(min(tf.x, tf.y), tf.z);
-      if (tExit > max(tEnter, 0.0)) {
-        tHit = tEnter;
-        nHit = tEnter == tn.x ? vec3(-sign(rd.x), 0.0, 0.0) : (tEnter == tn.y ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, -sign(rd.z)));
+      // Cada lote tem largura própria; prédios altos têm um recuo (corpo mais fino em cima)
+      // e as torres mais altas ganham uma antena.
+      vec2 hz = vec2(hash2(cell + 21.0), hash2(cell + 37.0));
+      vec2 ins = 0.06 + 0.16 * hz;
+      vec3 bmin = vec3(cell.x + ins.x, 0.0, cell.y + ins.y);
+      vec3 bmax = vec3(cell.x + 1.0 - ins.y, h, cell.y + 1.0 - ins.x);
+      float split = h > 1.3 ? h * (0.55 + 0.2 * hz.x) : h;
+      vec3 n1;
+      vec3 n2;
+      vec3 n3;
+      float tA = boxHit(ro, rd, bmin, vec3(bmax.x, split, bmax.z), n1);
+      float tB = 1e5;
+      float tC = 1e5;
+      vec3 umin = bmin + vec3(0.14, 0.0, 0.14);
+      vec3 umax = bmax - vec3(0.14, 0.0, 0.14);
+      if (split < h) tB = boxHit(ro, rd, vec3(umin.x, split, umin.z), umax, n2);
+      vec3 mc = vec3(0.5 * (bmin.x + bmax.x), h, 0.5 * (bmin.z + bmax.z));
+      if (h > 3.2) tC = boxHit(ro, rd, mc - vec3(0.018, 0.0, 0.018), mc + vec3(0.018, 0.5 + 0.4 * hz.y, 0.018), n3);
+      float tm = min(tA, min(tB, tC));
+      if (tm < 1e4) {
+        tHit = tm;
+        nHit = tm == tA ? n1 : (tm == tB ? n2 : n3);
+        bMinHit = tm == tA ? bmin : umin;
+        bMaxHit = tm == tA ? vec3(bmax.x, split, bmax.z) : umax;
+        if (tm == tC) bMaxHit = mc + vec3(0.018, 0.5 + 0.4 * hz.y, 0.018);
         cHit = cell;
         hHit = h;
+        if (tm == tC) hHit = -1.0;
         break;
       }
     }
@@ -1097,61 +1126,93 @@ vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, out fl
     if (tNext > 70.0) break;
     if (tMax.x < tMax.y) { tMax.x += inv.x; cell.x += sgn.x; } else { tMax.y += inv.y; cell.y += sgn.y; }
   }
+  // Morros no horizonte, atrás da cidade, com luzes de bairros espalhadas pelas encostas.
+  float az = atan(rd.x, rd.z);
+  float hillH = 0.02 + 0.045 * noise(vec2(az * 3.0, 1.7)) + 0.02 * noise(vec2(az * 7.0, 5.3)) + 0.008 * noise(vec2(az * 22.0, 3.1));
+  float hillT = 1e5;
+  if (rd.y < hillH && rd.y > -0.02) hillT = 60.0;
   // Chão da rua.
   float tg = rd.y < 0.0 ? -ro.y / rd.y : 1e5;
   vec3 col;
   float t;
-  if (tg < tHit) {
+  if (tg < tHit && tg < hillT) {
     t = tg;
     vec3 p = ro + rd * t;
-    // Asfalto escuro, faixas de postes e faróis andando pelas avenidas.
+    // Asfalto molhado, postes em fila e faróis andando pelas avenidas.
     vec2 g = p.xz;
     float onAveX = 1.0 - smoothstep(0.0, 0.08, abs(fract(g.x / 4.0 + 0.5) - 0.5) * 4.0 - 0.32);
     float onAveZ = 1.0 - smoothstep(0.0, 0.08, abs(fract(g.y / 6.0 + 0.5) - 0.5) * 6.0 - 0.32);
-    col = vec3(0.012, 0.013, 0.018);
+    col = vec3(0.016, 0.018, 0.026);
     float lampZ = smoothstep(0.08, 0.0, abs(fract(g.y * 1.5) - 0.5) - 0.38) * onAveX;
     float lampX = smoothstep(0.08, 0.0, abs(fract(g.x * 1.5) - 0.5) - 0.38) * onAveZ;
-    col += vec3(1.0, 0.62, 0.28) * (lampZ + lampX) * 0.25;
+    col += vec3(1.0, 0.62, 0.28) * (lampZ + lampX) * 0.55;
     float lane = fract(g.x / 4.0 + 0.5) - 0.5;
     float carsA = step(0.82, fract(g.y * 0.9 - uTime * 0.7 + floor(g.x / 4.0) * 0.37)) * smoothstep(0.03, 0.0, abs(lane - 0.03));
     float carsB = step(0.82, fract(g.y * 0.9 + uTime * 0.55 + floor(g.x / 4.0) * 0.71)) * smoothstep(0.03, 0.0, abs(lane + 0.03));
-    col += (vec3(1.0, 0.92, 0.8) * carsA + vec3(1.0, 0.15, 0.08) * carsB) * onAveX * 0.9;
-    col += vec3(0.25, 0.35, 0.6) * 0.03;
-  } else if (tHit < 1e4) {
+    col += (vec3(1.0, 0.92, 0.8) * carsA * 1.6 + vec3(1.0, 0.15, 0.08) * carsB * 1.2) * onAveX;
+    // Reflexo do céu azul no asfalto molhado.
+    col += skyCol * 0.18 * pow(1.0 - abs(rd.y), 6.0);
+  } else if (tHit < 1e4 && tHit < hillT) {
     t = tHit;
     vec3 p = ro + rd * t;
     vec3 n = nHit;
-    // Fachada: escura, com a luz azul da Terra no céu e janelas acesas.
-    vec3 base = mix(vec3(0.025, 0.028, 0.04), vec3(0.06, 0.06, 0.07), hash2(cHit + 2.0));
+    float bh = hash2(cHit + 2.0);
+    vec3 base = mix(vec3(0.05, 0.058, 0.08), vec3(0.12, 0.115, 0.12), bh);
+    // Luz azul da Terra no céu, mais forte nas arestas (contorno).
     float earth = max(dot(n, ld), 0.0);
-    col = base * (0.4 + 0.6 * max(n.y, 0.0)) + vec3(0.28, 0.42, 0.85) * earth * 0.16;
-    if (n.y < 0.5) {
-      float u = abs(n.x) > 0.5 ? p.z : p.x;
-      vec2 wv = vec2(u * 16.0, p.y * 20.0);
+    float u = abs(n.x) > 0.5 ? p.z : p.x;
+    float u0 = abs(n.x) > 0.5 ? bMinHit.z : bMinHit.x;
+    float u1 = abs(n.x) > 0.5 ? bMaxHit.z : bMaxHit.x;
+    float edgeD = min(u - u0, u1 - u);
+    float topD = bMaxHit.y - p.y;
+    float rimE = smoothstep(0.035, 0.0, min(edgeD, topD)) * (n.y < 0.5 ? 1.0 : 0.0);
+    col = base * (0.45 + 0.55 * max(n.y, 0.0)) + vec3(0.3, 0.45, 0.9) * (earth * 0.32 + rimE * (0.25 + earth * 0.6));
+    if (hHit < 0.0) {
+      // Antena: fina, com luz vermelha piscando na ponta.
+      col = vec3(0.06, 0.065, 0.08) + vec3(1.0, 0.1, 0.05) * smoothstep(0.06, 0.0, bMaxHit.y - p.y) * step(0.5, fract(uTime * 0.8 + bh)) * 2.0;
+    } else if (n.y < 0.5) {
+      // Fachada: tipo de janela por prédio (grade ou faixas), andares, janelas apagadas,
+      // luz quente ou fria, e um interior com fundo mais escuro.
+      float kind = step(0.6, hash2(cHit + 9.0));
+      float floors = mix(18.0, 22.0, bh);
+      vec2 wv = vec2(u * mix(14.0, 4.0, kind), p.y * floors);
       vec2 wid = floor(wv);
       vec2 wf = fract(wv);
-      float win = smoothstep(0.12, 0.2, wf.x) * smoothstep(0.88, 0.8, wf.x) * smoothstep(0.18, 0.26, wf.y) * smoothstep(0.84, 0.76, wf.y);
-      float on = step(0.52, hash2(wid + cHit * 13.7));
-      vec3 wc = mix(vec3(1.0, 0.7, 0.38), vec3(0.75, 0.88, 1.0), step(0.75, hash2(wid * 1.3 + cHit)));
-      float far = smoothstep(3.0, 12.0, t);
-      float lit = mix(win * on, 0.22, far);
-      col += wc * lit * 0.55 * smoothstep(hHit, hHit - 0.25, p.y);
-      // Reflexo do céu nas fachadas de vidro.
-      col += skyCol * 0.25 * pow(1.0 - abs(dot(rd, n)), 3.0);
+      float win = smoothstep(0.1, 0.18, wf.x) * smoothstep(0.9, 0.82, wf.x) * smoothstep(0.2, 0.28, wf.y) * smoothstep(0.86, 0.78, wf.y);
+      win = mix(win, smoothstep(0.2, 0.3, wf.y) * smoothstep(0.86, 0.76, wf.y), kind);
+      float occ = 0.35 + 0.45 * hash2(cHit + 5.5);
+      float on = step(1.0 - occ, hash2(wid + cHit * 13.7));
+      float floorOn = step(0.15, hash2(vec2(wid.y, cHit.x * 3.1 + cHit.y)));
+      float hv = hash2(wid * 1.3 + cHit);
+      vec3 wc = hv > 0.78 ? vec3(0.7, 0.85, 1.0) : (hv > 0.65 ? vec3(1.0, 0.85, 0.6) : vec3(1.0, 0.66, 0.34));
+      float interior = 0.55 + 0.45 * smoothstep(0.2, 0.8, wf.y) * (0.7 + 0.3 * hash2(wid + 7.0));
+      float far = smoothstep(4.0, 16.0, t);
+      float lit = mix(win * on * floorOn * interior, 0.25 * occ, far);
+      col += wc * lit * 0.95 * smoothstep(bMaxHit.y, bMaxHit.y - 0.1, p.y);
+      // Vidro: reflexo do céu e da Terra.
+      col += skyCol * (0.12 + 0.35 * pow(1.0 - abs(dot(rd, n)), 3.0)) * (1.0 - win * on * 0.6);
     } else {
-      // Teto, com luz vermelha nas torres altas.
-      vec2 c = p.xz - (cHit + 0.5);
+      // Teto com equipamento escuro e luz vermelha nas torres altas.
+      vec2 c = p.xz - 0.5 * (bMinHit.xz + bMaxHit.xz);
       float beacon = smoothstep(0.06, 0.0, length(c)) * step(4.0, hHit) * (0.5 + 0.5 * sin(uTime * 3.0 + cHit.x));
       col += vec3(1.0, 0.1, 0.05) * beacon * 2.0;
     }
-    hitT = t;
+  } else if (hillT < 1e4) {
+    t = hillT;
+    // Encosta escura e azulada, com bairros acesos.
+    vec2 hp = vec2(az * 40.0, rd.y * 160.0);
+    float spots = step(0.86, hash2(floor(hp))) * smoothstep(hillH, hillH - 0.012, rd.y);
+    col = vec3(0.025, 0.035, 0.06) + vec3(1.0, 0.7, 0.4) * spots * 0.5 * smoothstep(0.3, 0.8, noise(vec2(az * 6.0, 2.0)));
+    col += skyCol * 0.25 * smoothstep(hillH - 0.03, hillH, rd.y);
   } else {
     return vec3(0.0);
   }
   hitT = t;
-  // Névoa entre os prédios: azulada em cima, quente perto do chão (luz da cidade).
-  vec3 haze = mix(vec3(0.3, 0.2, 0.16) * 0.35, skyCol * 0.8, smoothstep(0.0, 0.25, rd.y));
-  col = mix(col, haze, 1.0 - exp(-t * 0.045));
+  // Névoa em camadas: perto nítido, longe azulado e esmaecido; quente perto do chão.
+  vec3 haze = mix(vec3(0.32, 0.22, 0.17) * 0.4, skyCol * 0.9, smoothstep(0.0, 0.22, rd.y + 0.02));
+  float fog = 1.0 - exp(-max(t - 1.5, 0.0) * 0.05);
+  fog *= mix(1.0, 0.55, smoothstep(0.5, 3.0, (ro + rd * t).y));
+  col = mix(col, haze, clamp(fog, 0.0, 0.9));
   return col;
 }
 
@@ -1241,13 +1302,17 @@ vec3 sceneCollision(vec2 uv, float k) {
 
   vec3 rd = normalize(fw * focal + uv.x * rt + uv.y * up);
   vec3 lig = normalize(vec3(0.85, 0.4, -0.35));
+  // Do chão, o Sol bate de lado na outra Terra: metade acesa com relevo e sombra,
+  // terminador nítido e luzes de cidade no lado da noite.
+  vec3 ligG = normalize(cross(n0, towardB) * 0.75 - towardB * 0.75 + n0 * 0.2);
+  lig = normalize(mix(ligG, lig, smoothstep(0.0, 0.6, e)));
   vec2 dv = uv - pc;
   float dc = length(dv);
 
   vec3 col = starField(rd);
   float skyAmt = 1.0 - smoothstep(0.0, 0.12, e);
   float elevS = dot(rd, n0);
-  col = mix(col, mix(vec3(0.12, 0.25, 0.5), vec3(0.0, 0.01, 0.04), smoothstep(-0.02, 0.45, elevS)) + col * 0.6, skyAmt);
+  col = mix(col, mix(vec3(0.13, 0.26, 0.52), vec3(0.02, 0.035, 0.085), smoothstep(-0.02, 0.5, elevS)) + col * 0.6, skyAmt);
 
   // ---- Terras (separadas, depois fundidas) ----
   float tSolid = 1e5;
