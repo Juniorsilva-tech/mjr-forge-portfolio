@@ -37,6 +37,8 @@ uniform float uWarp;
 #define PARTICLES ${particles}
 #define SYN_STEPS ${synSteps}
 #define BELICO_STEPS ${belicoSteps}
+#define BQ 2.15
+#define SPARKS ${Math.round(particles * 0.4)}
 #define SHADOW_STEPS ${shadowSteps}
 #define EARTH_RELIEF ${relief}
 #define TERRAIN_STEPS ${terrainSteps}
@@ -557,7 +559,10 @@ float earthH(vec3 q, vec3 w) {
 
 float earthCloud(vec3 m, float t, float seed) {
   vec3 cw = vec3(fbm3(m * 2.0 + vec3(t * 0.01, 0.0, seed)), fbm3(m * 2.0 + 9.0), 0.0) - 0.5;
-  return smoothstep(0.5, 0.78, fbm6(m * 2.6 + cw * 1.6 + seed));
+  float c = fbm6(m * 2.6 + cw * 1.6 + seed);
+  // Borda das nuvens recortada por ruído fino: menos borrão, mais forma.
+  c -= (noise3(m * 22.0 + cw * 4.0 + seed) - 0.5) * 0.05;
+  return smoothstep(0.52, 0.72, c);
 }
 
 vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
@@ -589,7 +594,7 @@ vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
   float ee = 0.006;
   float hx = earthH(q + t1 * ee * 1.6, w) + ridge * 0.0;
   float hy = earthH(q + t2 * ee * 1.6, w);
-  float amp = 2.4 * land;
+  float amp = 3.6 * land;
   nm = normalize(m - (t1 * (hx - h) + t2 * (hy - h)) / ee * amp * 0.012);
   // Sombra do relevo: o terreno logo na direção do sol está mais alto?
   vec3 ls = normalize(lm - m * dot(lm, m));
@@ -603,7 +608,7 @@ vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
   vec3 ground = mix(forest, vec3(0.5, 0.4, 0.25), dry);
   ground = mix(ground, vec3(0.28, 0.24, 0.2), ridge);
   ground = mix(ground, vec3(0.85, 0.87, 0.9), smoothstep(0.75, 0.95, elev + ridge * 0.4));
-  ground *= 0.85 + 0.3 * noise3(q * 18.0);
+  ground *= 0.8 + 0.25 * noise3(q * 18.0) + 0.15 * noise3(q * 46.0);
   // Rios e vales mais escuros: aprofunda a leitura do relevo.
   ground *= 0.8 + 0.2 * smoothstep(0.0, 0.25, elev);
   vec3 ocean = mix(vec3(0.02, 0.13, 0.17), vec3(0.003, 0.018, 0.06), smoothstep(0.0, 0.5, depth));
@@ -709,10 +714,10 @@ vec3 impactSurface(vec3 col, vec3 hit, vec3 n, vec3 cp, float impact, float seed
 // Mundo bélico com geometria de verdade (campo de altura em volta de uma esfera):
 // placas de crosta com espessura, fendas fundas e ouro em fragmentos lá dentro.
 float belicoCut(vec3 n) {
-  vec3 q = n * 1.6;
+  vec3 q = n * BQ;
   // Poucas fendas grandes e fundas (onde fica o ouro).
   float big = abs(fbm3(q * 0.7) - 0.5);
-  float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.012 * noise3(q * 13.0);
+  float w = 0.022 + 0.026 * noise3(q * 1.6 + 5.0) + 0.008 * noise3(q * 13.0);
   float deep = smoothstep(w, w * 0.3, big);
   // Fragmentos de ouro com geometria no fundo das fendas: células domadas que sobem do fundo.
   float nug = crack3(q * 5.0 + 2.0);
@@ -728,9 +733,9 @@ float belicoCut(vec3 n) {
 }
 
 float belicoDeep(vec3 n) {
-  vec3 q = n * 1.6;
+  vec3 q = n * BQ;
   float big = abs(fbm3(q * 0.7) - 0.5);
-  float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.012 * noise3(q * 13.0);
+  float w = 0.022 + 0.026 * noise3(q * 1.6 + 5.0) + 0.008 * noise3(q * 13.0);
   return smoothstep(w, w * 0.3, big);
 }
 
@@ -755,7 +760,7 @@ float belicoCutFast(vec3 n) {
 // Linhas finas do bélico guardadas como distância (interpolam bem na textura):
 // x = sulco entre placas, y = fenda funda, z = fio de ouro, w = rachadura escura.
 vec4 belicoDetailRaw(vec3 n) {
-  vec3 q = n * 1.6;
+  vec3 q = n * BQ;
   float seam = crackId3(q * 1.25 + (noise3(q * 4.0) - 0.5) * 0.3).x;
   float hairD = crack3(q * 4.0 + 1.0 + (noise3(q * 8.0) - 0.5) * 0.4);
   float darkD = crack3(q * 7.0 + 4.0 + (noise3(q * 10.0) - 0.5) * 0.5);
@@ -791,7 +796,7 @@ float belicoShadow(vec3 p, vec3 l, float Rb) {
   return clamp(res, 0.0, 1.0);
 }
 
-vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
+vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   vec3 n0 = normalize(p);
   float cut = belicoCutFast(n0);
   vec2 ee = vec2(0.012, -0.012) * Rb * 0.5;
@@ -808,13 +813,21 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   ao = clamp(1.0 - ao * 4.0 / Rb, 0.0, 1.0);
   ao *= 1.0 - smoothstep(0.35, 1.0, cut) * 0.55;
 
-  vec3 key = normalize(vec3(-0.55, 0.7, -0.45));
-  vec3 fill = normalize(vec3(0.6, -0.25, -0.5));
-  vec3 rimL = normalize(vec3(0.3, 0.35, 1.0));
-  vec3 q = n0 * 1.6;
+  // Luzes fixas no mundo; o planeta gira por baixo delas (tudo aqui está no referencial dele).
+  vec3 key = normalize(vec3(0.32, 0.52, -0.8));
+  vec3 fill = normalize(vec3(0.5, -0.3, 0.4));
+  vec3 rimL = normalize(vec3(-0.6, 0.35, 0.75));
+  vec3 sideL = normalize(vec3(0.8, 0.25, -0.4));
+  key.xz = spinB * key.xz;
+  fill.xz = spinB * fill.xz;
+  rimL.xz = spinB * rimL.xz;
+  sideL.xz = spinB * sideL.xz;
+  vec3 q = n0 * BQ;
+  // Lado do dia e lado da noite: o terminador dá leitura de planeta.
+  float day = smoothstep(-0.28, 0.25, dot(n0, key));
   // Textura de pedra áspera só na luz (normal com microrrelevo).
   float shadow = belicoShadow(p + nrm * 0.004 * Rb, key, Rb);
-  nrm = normalize(nrm + (vec3(noise3(q * 26.0), noise3(q * 26.0 + 4.0), noise3(q * 26.0 + 8.0)) - 0.5) * 0.025);
+  nrm = normalize(nrm + (vec3(noise3(q * 20.0), noise3(q * 20.0 + 4.0), noise3(q * 20.0 + 8.0)) - 0.5) * 0.012);
   float ndv = max(dot(nrm, -rd), 0.0);
 
   // Fundo das fendas: ouro em fragmentos facetados, com brilho próprio.
@@ -822,23 +835,25 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat) {
   float seamGold = smoothstep(0.03 + 0.02 * noise3(q * 9.0), 0.004, det.x);
   float deepM = det.y;
   float goldness = max(smoothstep(0.45, 0.8, deepM) * smoothstep(0.25, 0.5, cut), seamGold);
-  vec3 cellId = floor(q * 16.0 + (noise3(q * 12.0) - 0.5) * 1.2);
+  vec3 cellId = floor(q * 9.0 + (noise3(q * 7.0) - 0.5) * 1.0);
   float facet = hash(cellId);
-  vec3 fn = normalize(nrm + (vec3(hash(cellId + 1.3), hash(cellId + 2.7), hash(cellId + 4.1)) - 0.5) * 0.35);
+  vec3 fn = normalize(nrm + (vec3(hash(cellId + 1.3), hash(cellId + 2.7), hash(cellId + 4.1)) - 0.5) * 0.28);
   float gspec = pow(max(dot(reflect(-key, fn), -rd), 0.0), 60.0);
   // Reflexo de estúdio: uma caixa de luz grande em cima e um rebatedor suave de lado.
   vec3 refl = reflect(rd, fn);
-  float env = smoothstep(0.15, 0.85, refl.y) * 1.6 + smoothstep(0.4, 0.95, dot(refl, normalize(vec3(-0.8, 0.2, -0.3)))) * 0.7 + 0.08;
+  float env = (smoothstep(0.15, 0.85, refl.y) * 1.6 + smoothstep(0.4, 0.95, dot(refl, sideL)) * 0.7) * mix(0.18, 1.0, day) + 0.05;
   vec3 gold = mix(vec3(0.6, 0.38, 0.1), vec3(1.0, 0.82, 0.42), facet);
   vec3 goldCol = gold * (0.12 + max(dot(fn, key), 0.0) * 0.45) + gold * env * 0.95 + vec3(1.0, 0.92, 0.7) * gspec * 3.0;
   goldCol += gold * (0.25 + heat) * 0.9;
+  // No lado da noite o ouro das fendas ainda brilha de leve, como luzes de cidade.
+  goldCol += vec3(1.0, 0.68, 0.28) * (1.0 - day) * 0.22;
 
   // Pedra: branca, com manchas leves, luz de estúdio suave e borda acesa por trás.
   float vein = smoothstep(0.025, 0.0, abs(fbm3(q * 1.8 + vec3(fbm3(q * 1.2), 0.0, 0.0)) - 0.5));
   vec3 stone = vec3(0.98, 0.975, 0.96) * (0.96 + 0.04 * noise3(q * 3.0)) * (1.0 - vein * 0.1);
   float dif = max(dot(nrm, key), 0.0);
   float wrap = dot(nrm, key) * 0.5 + 0.5;
-  vec3 stoneCol = stone * (dif * 1.5 * shadow + wrap * 0.6 * mix(0.65, 1.0, shadow) + max(dot(nrm, fill), 0.0) * 0.35 + 0.26);
+  vec3 stoneCol = stone * (dif * 1.55 * shadow + wrap * 0.42 * mix(0.65, 1.0, shadow) * day + max(dot(nrm, fill), 0.0) * 0.14 + 0.035 + 0.12 * day);
   stoneCol += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-key, nrm), -rd), 0.0), 20.0) * 0.12 * shadow;
 
   // Fios de ouro finos na superfície, como nas rachaduras pequenas da foto.
@@ -991,9 +1006,17 @@ vec3 terrainView(vec3 ro, vec3 rd, vec3 c, float R, vec3 up, vec3 lig, vec3 skyC
 // Rachaduras de lava que se espalham a partir do ponto de contato conforme a rolagem:
 // poucas fendas grandes com ramos (como uma Terra se partindo), crosta em volta escurecendo
 // e avermelhando, brilho que vaza da fenda.
-vec3 lavaCracks(vec3 col, vec3 n, vec3 p, vec3 contact, float spread, float seed, out float glow) {
+vec3 lavaCracks(vec3 col, vec3 n, vec3 p, vec3 contact, float spread, float fiss, float seed, out float glow) {
   glow = 0.0;
-  if (spread < 0.001) return col;
+  if (spread < 0.001 && fiss < 0.001) return col;
+  // Primeiro: fissuras finas e escuras, quase invisíveis, só no lado voltado para a outra Terra.
+  if (spread < 0.001) {
+    vec3 qf = n * 1.7 + seed * 4.0;
+    float frontF = 1.0 - smoothstep(fiss * 2.4, fiss * 4.0, length(p - contact));
+    float bigF = abs(fbm3(qf * 0.9 + (vec3(noise3(qf * 1.3 + 2.0), noise3(qf * 1.3 - 5.0), noise3(qf * 1.3 + 9.0)) - 0.5) * 0.8) - 0.5);
+    float lineF = smoothstep(0.006 * fiss + 0.001, 0.0, bigF) * frontF;
+    return col * (1.0 - lineF * 0.65);
+  }
   float reach = spread * 7.5;
   float dist = length(p - contact);
   float front = 1.0 - smoothstep(reach * 0.55, reach, dist);
@@ -1166,7 +1189,11 @@ vec3 sceneCollision(vec2 uv, float k) {
   float D = mix(10.5, 7.0, smoothstep(0.0, 0.26, k));
   D = mix(D, 2.0 * R, rush * rush * rush);
   // A força de maré rasga a crosta: as rachaduras só crescem quando as duas se aproximam.
-  spread = max(smoothstep(7.2, 2.0 * R, D) * 0.75, smoothstep(0.36, 0.58, k));
+  // Até quase se tocarem: só fissuras finas e escuras. A lava acesa vem nos últimos instantes.
+  float gap = D - 2.0 * R;
+  float fiss = smoothstep(1.4, 0.25, gap);
+  float pre = smoothstep(0.55, 0.0, gap);
+  spread = max(pre * pre * 0.6, smoothstep(0.36, 0.58, k));
   float sink = mergeT * mergeT * (3.0 - 2.0 * mergeT);
   D = mix(D, 0.0, sink);
   vec3 cA = vec3(0.0);
@@ -1194,6 +1221,8 @@ vec3 sceneCollision(vec2 uv, float k) {
   vec3 rt = normalize(cross(upRef, fw));
   vec3 up = cross(fw, rt);
   float focal = mix(1.25, 1.7, e);
+  // Zoom curto de impacto no contato.
+  focal *= 1.0 + 0.09 * exp(-pow((k - 0.372) * 26.0, 2.0));
 
   if (!wide) uv = rot(-1.5708 * e) * uv;
   vec3 vm = mid - ro;
@@ -1272,13 +1301,16 @@ vec3 sceneCollision(vec2 uv, float k) {
       bool onB = wB > 0.5;
       vec3 nS = onB ? nB : nA;
       float seedS = onB ? 1.7 : 0.0;
-      surf = lavaCracks(earthWorld(nS, rd, lig, uTime, seedS), nS, hit, onB ? faceB : faceA, spread, seedS, glowA);
+      surf = lavaCracks(earthWorld(nS, rd, lig, uTime, seedS), nS, hit, onB ? faceB : faceA, spread, fiss, seedS, glowA);
       // Emenda: onde uma Terra entra na outra, magma exposto e crosta revirada.
       float seam = exp(-abs(dA - dB) * mix(3.0, 1.2, melt)) * contactT;
       vec3 nf = normalize(hit - mid);
       float churn = fbm3(nf * 3.0 + vec3(0.0, uTime * 0.25, 0.0) + mergeT * 2.0);
       vec3 magma = heatColor(0.55 + 0.45 * churn) * (1.2 + churn);
       surf = mix(surf, magma, clamp(seam * (0.6 + churn * 0.6), 0.0, 1.0));
+      // O fogo da emenda ilumina as duas Terras.
+      float nearS = exp(-length(hit - seamC) / (0.5 + ringR * 0.45));
+      surf += heatColor(0.82) * nearS * (0.25 + max(dot(nS, normalize(seamC - hit + 1e-4)), 0.0)) * fireT * 1.3;
       // Fundindo: tudo vira magma com placas de crosta escura boiando.
       vec3 pw = (vec3(noise3(nf * 3.0), noise3(nf * 3.0 + 4.0), noise3(nf * 3.0 + 8.0)) - 0.5) * 0.9;
       float plates = smoothstep(0.06 + 0.05 * noise3(nf * 9.0), 0.0, crack3(nf * 2.6 + pw + vec3(uTime * 0.05, 0.0, 0.0)));
@@ -1342,10 +1374,10 @@ vec3 sceneCollision(vec2 uv, float k) {
           vec3 fq = vec3(pl * 0.9, hgt * 1.6) - vec3(normalize(pl + 1e-4) * uTime * 0.6, 0.0);
           float billow = noise3(fq * 1.2) * 0.6 + noise3(fq * 2.7 + 3.0) * 0.4;
           float shape = exp(-(hgt * hgt) / (tube * tube * 0.5)) * smoothstep(-0.4, 0.2, outward) * exp(-max(outward, 0.0) / tube);
-          float dens = shape * smoothstep(0.35, 0.75, billow) * 3.0 * fireT;
+          float dens = shape * smoothstep(0.32, 0.72, billow) * 3.6 * fireT;
           float temp = clamp(1.0 - max(outward, 0.0) / (tube * 1.2) + (billow - 0.5) * 0.6, 0.0, 1.0);
-          acc += tr * heatColor(temp) * dens * st * (0.3 + 1.8 * temp);
-          tr *= exp(-dens * st * (0.6 + 1.2 * (1.0 - temp)));
+          acc += tr * heatColor(temp) * dens * st * (0.3 + 2.6 * temp);
+          tr *= exp(-dens * st * (0.6 + 1.6 * (1.0 - temp)));
           if (tr < 0.02) break;
         }
         col = col * tr + acc;
@@ -1381,8 +1413,8 @@ vec3 sceneCollision(vec2 uv, float k) {
           vec3 toFire = normalize(seamC - P);
           float hot = 1.0 - smoothstep(0.0, 0.7, ej + cool * 0.5);
           vec3 rockC = vec3(0.09, 0.08, 0.075) * (max(dot(nw, lig), 0.0) * 1.4 + 0.08);
-          rockC += heatColor(0.7) * max(dot(nw, toFire), 0.0) * (0.25 + hot * 0.9) * (1.0 - cool * 0.6);
-          rockC += heatColor(0.6 + hot * 0.3) * hot * smoothstep(0.6, 1.0, l / edge) * 0.8;
+          rockC += heatColor(0.7) * max(dot(nw, toFire), 0.0) * (0.4 + hot * 1.4) * (1.0 - cool * 0.6);
+          rockC += heatColor(0.6 + hot * 0.3) * hot * smoothstep(0.55, 1.0, l / edge) * 1.6;
           float a = smoothstep(edge, edge * 0.85, l) * (1.0 - fade);
           col = mix(col, rockC, a);
           gCoc = max(gCoc, a * smoothstep(6.0, 2.0, z) * 0.7);
@@ -1391,32 +1423,108 @@ vec3 sceneCollision(vec2 uv, float k) {
     }
   }
 
+  // ---- Jatos de material incandescente espirrando da emenda em arcos, com rastro ----
+  float jetT = smoothstep(0.355, 0.39, k) * (1.0 - smoothstep(0.56, 0.68, k));
+  if (jetT > 0.01) {
+    vec3 N = dirAB;
+    vec3 b1 = normalize(cross(N, vec3(1.0, 0.0, 0.0)));
+    vec3 b2 = cross(N, b1);
+    vec3 sparkAcc = vec3(0.0);
+    for (int i = 0; i < SPARKS; i++) {
+      float fi = float(i);
+      float h1 = hash2(vec2(fi, 31.0));
+      float h2 = hash2(vec2(fi, 47.0));
+      float h3 = hash2(vec2(fi, 59.0));
+      float age = fract(uTime * (0.2 + 0.2 * h3) + h1);
+      float a = h2 * 6.2832;
+      vec3 radial = cos(a) * b1 + sin(a) * b2;
+      vec3 start = seamC + radial * ringR * (0.92 + 0.15 * h3);
+      vec3 vel = radial * (3.4 + 4.2 * h1) + N * (h3 - 0.5) * 4.0;
+      float t1 = age * 1.5;
+      float t0 = max(t1 - 0.17, 0.0);
+      // Sai rápido e cai de volta para a massa: arco.
+      vec3 P1 = start + vel * t1 - radial * t1 * t1 * 2.6;
+      vec3 P0 = start + vel * t0 - radial * t0 * t0 * 2.6;
+      vec3 v1 = P1 - ro;
+      float z1 = dot(v1, fw);
+      if (z1 < 0.4) continue;
+      vec2 s1 = vec2(dot(v1, rt), dot(v1, up)) / z1 * focal;
+      // Longe da faísca na tela: nem calcula o rastro.
+      if (abs(uv.x - s1.x) > 0.16 || abs(uv.y - s1.y) > 0.16) continue;
+      vec3 v0 = P0 - ro;
+      float z0 = dot(v0, fw);
+      if (z0 > 0.4 && length(v1) < tSolid + 0.3) {
+        vec2 s0 = vec2(dot(v0, rt), dot(v0, up)) / z0 * focal;
+        vec2 ab = s1 - s0;
+        float hseg = clamp(dot(uv - s0, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+        float dseg = length(uv - s0 - ab * hseg);
+        float w = 0.004 + 0.03 / z1;
+        float life = pow(1.0 - age, 1.4) * smoothstep(0.0, 0.05, age);
+        float core = exp(-dseg * dseg / (w * w)) * (0.35 + 0.65 * hseg);
+        float glowS = exp(-dseg / (w * 5.0)) * 0.18;
+        sparkAcc += heatColor(1.0 - age * 0.45) * (core * 3.0 + glowS * 1.5) * life;
+      }
+    }
+    col += sparkAcc * jetT;
+  }
+
+  // Onda de choque visível atravessando o espaço e as atmosferas.
+  col += heatColor(0.9) * ringP * 0.55;
+
+  // ---- Brasas e faíscas passando perto da câmera (desfocadas, dão escala) ----
+  float emberT = smoothstep(0.36, 0.4, k) * (1.0 - smoothstep(0.64, 0.74, k));
+  if (emberT > 0.01) {
+    for (int i = 0; i < 10; i++) {
+      float fi = float(i);
+      float sp = 0.04 + 0.05 * hash2(vec2(fi, 71.0));
+      float ph = fract(uTime * sp + hash2(vec2(fi, 73.0)));
+      vec2 ep = vec2(hash2(vec2(fi, 79.0)) * 2.4 - 1.2 + sin(uTime * 0.7 + fi) * 0.05, ph * 1.8 - 0.9);
+      float rr = 0.012 + 0.04 * hash2(vec2(fi, 83.0));
+      float de = length(uv - ep);
+      float a = exp(-de * de / (rr * rr)) * smoothstep(0.0, 0.15, ph) * (1.0 - smoothstep(0.8, 1.0, ph));
+      col += heatColor(0.75 + 0.2 * hash2(vec2(fi, 89.0))) * a * 0.9 * emberT;
+      gCoc = max(gCoc, a * emberT * 0.9);
+    }
+  }
+
   // ---- O magma esfria em pedra branca com ouro nas fendas: o mundo bélico ----
   if (form > 0.001) {
     float Rb = R;
     float studio = smoothstep(0.72, 0.8, k);
-    col = mix(col, mix(vec3(0.05, 0.05, 0.055), vec3(0.17, 0.17, 0.18), exp(-dc * 1.2)), studio * 0.85);
+    vec3 rdS = rd;
+    rdS.xz = rot(uTime * 0.004) * rdS.xz;
+    vec3 space = starField(rdS) * 0.9 + vec3(0.012, 0.012, 0.016) + vec3(0.09, 0.075, 0.06) * exp(-dc * 1.6);
+    col = mix(col, space, studio * 0.85);
     vec3 hp;
-    if (belicoHit(ro, rd, mid, Rb, hp)) {
-      vec3 rp = hp;
-      rp.xz = rot(uTime * 0.05) * rp.xz;
-      vec3 rr = rd;
-      rr.xz = rot(uTime * 0.05) * rr.xz;
-      vec3 st = belicoShade(rp, rr, Rb, 0.15 + (1.0 - cool) * 0.9);
+    // O raio entra no referencial do planeta: relevo, silhueta e textura giram juntos.
+    mat2 spinB = rot(uTime * 0.05);
+    vec3 roO = ro - mid;
+    roO.xz = spinB * roO.xz;
+    vec3 rdO = rd;
+    rdO.xz = spinB * rdO.xz;
+    vec3 ligO = lig;
+    ligO.xz = spinB * ligO.xz;
+    if (belicoHit(roO, rdO, vec3(0.0), Rb, hp)) {
+      vec3 st = belicoShade(hp, rdO, Rb, 0.15 + (1.0 - cool) * 0.9, spinB);
       // Ainda quente: crosta escura com lava nas mesmas fendas que depois viram ouro.
-      vec3 n0b = normalize(rp);
+      vec3 n0b = normalize(hp);
       vec4 det = belicoDetail(n0b);
       float cutH = belicoCutFast(n0b);
       float lavaM = max(smoothstep(0.04, 0.0, det.x), smoothstep(0.3, 0.6, cutH));
       float churn = fbm3(n0b * 3.0 + vec3(0.0, uTime * 0.25, 0.0));
-      vec3 hotCol = mix(vec3(0.08, 0.035, 0.03) * (0.5 + max(dot(normalize(hp), lig), 0.0)), heatColor(0.65 + 0.35 * churn) * 1.5, lavaM);
+      vec3 hotCol = mix(vec3(0.08, 0.035, 0.03) * (0.5 + max(dot(n0b, ligO), 0.0)), heatColor(0.65 + 0.35 * churn) * 1.5, lavaM);
       st = mix(hotCol, st, cool);
-      float ndv = max(dot(normalize(hp), -rd), 0.0);
+      float ndv = max(dot(n0b, -rdO), 0.0);
       st += heatColor(0.8) * pow(1.0 - ndv, 3.0) * (1.0 - cool) * 0.8;
       col = mix(col, st, form);
     }
     float gS = length(cross(mid - ro, rd)) - Rb;
     col += vec3(1.0, 0.6, 0.25) * exp(-max(gS, 0.0) * 3.0) * 0.3 * form * (1.0 - studio * 0.85);
+    // Atmosfera fina, branca e dourada, mais forte no lado do sol.
+    vec3 cpB = ro + rd * dot(mid - ro, rd) - mid;
+    float sunSide = smoothstep(-0.3, 0.6, dot(normalize(cpB + 1e-4), normalize(vec3(0.32, 0.52, -0.8))));
+    float halo = exp(-abs(gS) / (0.035 * Rb)) * (gS > 0.0 ? 1.0 : 0.35) + exp(-max(gS, 0.0) / (0.12 * Rb)) * 0.25;
+    col += vec3(1.0, 0.88, 0.66) * halo * sunSide * studio * 0.55;
   }
 
   // Clarão curto no contato.
@@ -1549,7 +1657,7 @@ void main() {
 }
 
 const TIERS = {
-  high: { bhSteps: 90, cubeSteps: 48, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, terrainShadow: 10, scale: 0.5, maxScale: 0.62, fps: 60 },
+  high: { bhSteps: 90, cubeSteps: 48, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, terrainShadow: 10, scale: 0.5, maxScale: 0.74, fps: 60 },
   medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 32, shadowSteps: 8, relief: 1, terrainSteps: 28, terrainShadow: 6, scale: 0.42, fps: 30 },
   low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, terrainSteps: 24, terrainShadow: 4, scale: 0.34, fps: 0 },
 }
@@ -1590,6 +1698,7 @@ uniform float uFx;
 uniform sampler2D uNext;
 uniform float uMix;
 uniform float uFlash;
+uniform float uImpact;
 vec3 sceneAt(vec2 uv) {
   vec3 c = texture2D(uScene, uv).rgb;
   if (uMix > 0.001) c = mix(c, texture2D(uNext, uv).rgb, uMix);
@@ -1605,7 +1714,8 @@ vec3 fxaa(vec2 uv, vec3 c) {
   float lW = dot(sceneAt(uv - vec2(px.x, 0.0)), W);
   float lM = dot(c, W);
   float range = max(max(lN, lS), max(max(lE, lW), lM)) - min(min(lN, lS), min(min(lE, lW), lM));
-  if (range < 0.06) return c;
+  // Nitidez leve onde não há borda forte (recupera detalhe da resolução reduzida).
+  if (range < 0.06) return c * (1.0 + clamp((lM - (lN + lS + lE + lW) * 0.25) / max(lM, 0.02), -0.25, 0.25) * 0.55);
   vec2 dir = normalize(vec2(-(lN - lS), lE - lW) + 1e-4);
   vec3 a = sceneAt(uv + dir * px * 0.5) + sceneAt(uv - dir * px * 0.5);
   vec3 b = sceneAt(uv + dir * px * 1.5) + sceneAt(uv - dir * px * 1.5);
@@ -1618,7 +1728,7 @@ void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec2 d = uv - 0.5;
   vec4 base = texture2D(uScene, uv);
-  vec2 off = d * (0.0025 + 0.012 * uTrans) * uFx;
+  vec2 off = d * (0.0025 + 0.012 * uTrans + 0.03 * uImpact) * uFx;
   vec3 col = vec3(sceneAt(uv - off).r, sceneAt(uv).g, sceneAt(uv + off).b);
   col = fxaa(uv, col);
   float coc = base.a;
@@ -1918,6 +2028,8 @@ export function createRenderer(gl, tier = 'medium') {
     gl.uniform1f(compP.u.uFx, fxAmount)
     gl.uniform1f(compP.u.uMix, mixAmt)
     gl.uniform1f(compP.u.uFlash, flash)
+    const kc = (progress - SCENE_BOUNDS[3]) / (1 - SCENE_BOUNDS[3])
+    if (compP.u.uImpact) gl.uniform1f(compP.u.uImpact, idx === 4 ? Math.exp(-(((kc - 0.368) * 30) ** 2)) : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     return true
   }
@@ -2046,6 +2158,9 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
   // No computador nunca congela: no pior caso fica na resolução mínima, animando.
   const minScale = tier === 'high' ? 0.3 : 0.25
   let calm = 0
+  // Teto por cena: se uma resolução já pesou demais numa cena, não volta a subir até ela
+  // (evita a imagem ficar trocando de nitidez, o que faz o detalhe sumir e voltar).
+  const ceilings = {}
   function adapt(delta) {
     frameTimes.push(delta)
     if (frameTimes.length < 30) return
@@ -2053,9 +2168,13 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     const typical = sorted[Math.floor(sorted.length / 2)]
     frameTimes.length = 0
     const budget = 1000 / config.fps
-    if (typical > budget * 1.5) {
+    const sceneNow = renderer.info().scene
+    const top = Math.min(config.maxScale ?? config.scale, ceilings[sceneNow] ?? Infinity)
+    // No computador forte a régua é mais apertada: abaixo de ~48 FPS já reduz a resolução.
+    if (typical > budget * (tier === 'high' ? 1.3 : 1.5)) {
       calm = 0
       if (scale > minScale + 0.001) {
+        ceilings[sceneNow] = Math.max(minScale, scale * 0.97)
         scale = Math.max(minScale, scale * 0.85)
         resize()
       } else if (tier !== 'high' && typical > budget * 2.5) {
@@ -2064,11 +2183,11 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
         draw(performance.now())
         onFallback?.('static')
       }
-    } else if (typical < budget * 1.1 && scale < (config.maxScale ?? config.scale)) {
+    } else if (typical < budget * 1.1 && scale < top - 0.001) {
       calm += 1
       if (calm >= 3) {
         calm = 0
-        scale = Math.min(config.maxScale ?? config.scale, scale * 1.1)
+        scale = Math.min(top, scale * 1.1)
         resize()
       }
     }

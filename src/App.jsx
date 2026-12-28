@@ -325,6 +325,8 @@ function WarWorld({ progress, motionOn }) {
   const endOpacity = useRamp(progress, [0.975, 0.985], [0, 1])
   const endX = useTransform(progress, [0.975, 0.988], ['-6vw', '0vw'])
   const second = 'Apenas o que eu construo.'
+  // Quebra fixa entre palavras: nunca parte uma palavra no meio.
+  const secondLines = ['Apenas o que', 'eu construo.']
 
   return (
     <motion.div style={{ visibility }} className="absolute inset-0">
@@ -340,18 +342,25 @@ function WarWorld({ progress, motionOn }) {
           </motion.span>
           <span className="sr-only">{second}</span>
           {motionOn ? (
-            <span className="stone-relief mt-4 block text-[clamp(1.7rem,4.2vw,4.4rem)] sm:mt-6" aria-hidden="true">
-              {second.split('').map((char, index) => (
-                <Shard key={index} char={char} index={index} progress={progress} range={secondRange} />
+            <span className="stone-relief mt-4 block text-[clamp(1.7rem,3.9vw,4.2rem)] sm:mt-6" aria-hidden="true">
+              {secondLines.map((line, li) => (
+                <span key={line} className="block whitespace-nowrap">
+                  {line.split('').map((char, ci) => {
+                    const index = li * 13 + ci
+                    return <Shard key={index} char={char} index={index} progress={progress} range={secondRange} />
+                  })}
+                </span>
               ))}
             </span>
           ) : (
             <motion.span
               style={{ opacity: secondOpacity }}
-              className="stone-type stone-relief mt-4 block text-[clamp(1.7rem,4.2vw,4.4rem)] sm:mt-6"
+              className="stone-type stone-relief mt-4 block text-[clamp(1.7rem,3.9vw,4.2rem)] sm:mt-6"
               aria-hidden="true"
             >
-              {second}
+              {secondLines.map(line => (
+                <span key={line} className="block whitespace-nowrap">{line}</span>
+              ))}
             </motion.span>
           )}
         </h2>
