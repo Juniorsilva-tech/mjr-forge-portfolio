@@ -41,6 +41,8 @@ uniform float uWarp;
 #define SPARKS ${Math.round(particles * 0.4)}
 #define SHADOW_STEPS ${shadowSteps}
 #define EARTH_RELIEF ${relief}
+#define CLOUD_LAYERS ${relief ? (shadowSteps >= 12 ? 4 : 3) : 2}
+#define FOG_STEPS ${relief ? (shadowSteps >= 12 ? 8 : 5) : 0}
 #define TERRAIN_STEPS ${terrainSteps}
 #define CITY_STEPS ${terrainSteps}
 #define B0 ${SCENE_BOUNDS[0].toFixed(3)}
@@ -557,12 +559,22 @@ float earthH(vec3 q, vec3 w) {
   return fbm6(q + w * 0.9);
 }
 
-float earthCloud(vec3 m, float t, float seed) {
+float earthCloudRaw(vec3 m, float t, float seed) {
   vec3 cw = vec3(fbm3(m * 2.0 + vec3(t * 0.01, 0.0, seed)), fbm3(m * 2.0 + 9.0), 0.0) - 0.5;
   float c = fbm6(m * 2.6 + cw * 1.6 + seed);
   // Borda das nuvens recortada por ruído fino: menos borrão, mais forma.
-  c -= (noise3(m * 22.0 + cw * 4.0 + seed) - 0.5) * 0.05;
-  return smoothstep(0.52, 0.72, c);
+  return c - (noise3(m * 22.0 + cw * 4.0 + seed) - 0.5) * 0.05;
+}
+
+float earthCloud(vec3 m, float t, float seed) {
+  return smoothstep(0.52, 0.72, earthCloudRaw(m, t, seed));
+}
+
+// Cordilheiras: crista "ridged" somada à altura (entra na normal e na sombra).
+float earthRidge(vec3 q, vec3 w) {
+  float r = 1.0 - abs(noise3(q * 5.0 + w * 2.0) * 2.0 - 1.0);
+  float r2 = 1.0 - abs(noise3(q * 11.0 + w * 3.0 + 4.0) * 2.0 - 1.0);
+  return r * r * r * r * 0.13 + r2 * r2 * r2 * 0.045;
 }
 
 vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
@@ -591,22 +603,32 @@ vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
   // Normal do terreno por diferença finita da altura (só em terra; o mar fica liso).
   vec3 t1 = normalize(cross(m, vec3(0.0, 1.0, 0.0) + vec3(1e-3)));
   vec3 t2 = cross(m, t1);
-  float ee = 0.006;
-  float hx = earthH(q + t1 * ee * 1.6, w) + ridge * 0.0;
-  float hy = earthH(q + t2 * ee * 1.6, w);
-  float amp = 3.6 * land;
-  nm = normalize(m - (t1 * (hx - h) + t2 * (hy - h)) / ee * amp * 0.012);
-  // Sombra do relevo: o terreno logo na direção do sol está mais alto?
+  float ee = 0.005;
+  float mtn = 0.35 + 0.65 * smoothstep(0.02, 0.3, elev);
+  float h0 = h + earthRidge(q, w) * mtn;
+  vec3 qx = q + t1 * ee * 1.6;
+  vec3 qy = q + t2 * ee * 1.6;
+  float hx = earthH(qx, w) + earthRidge(qx, w) * mtn;
+  float hy = earthH(qy, w) + earthRidge(qy, w) * mtn;
+  float amp = 9.0 * land;
+  nm = normalize(m - (t1 * (hx - h0) + t2 * (hy - h0)) / ee * amp * 0.012);
+  // Sombra própria do relevo: duas sondas na direção do sol (perto e longe).
   vec3 ls = normalize(lm - m * dot(lm, m));
-  float hs = earthH(q + ls * 0.03, w);
-  terrShadow = mix(1.0, 1.0 - smoothstep(0.0, 0.025, hs - h - 0.004), land * 0.75);
+  vec3 qs1 = q + ls * 0.02;
+  vec3 qs2 = q + ls * 0.055;
+  float hs1 = earthH(qs1, w) + earthRidge(qs1, w) * mtn;
+  float hs2 = earthH(qs2, w);
+  float occ = max(smoothstep(0.0, 0.02, hs1 - h0 - 0.003), smoothstep(0.0, 0.03, hs2 - h0 - 0.008) * 0.7);
+  // Perto do terminador o sol rasante deixa as sombras compridas.
+  occ *= mix(0.6, 1.0, smoothstep(0.5, 0.05, dot(m, lm)));
+  terrShadow = mix(1.0, 1.0 - occ, land * 0.85);
 #endif
 
   float desertBelt = smoothstep(0.12, 0.28, lat) * (1.0 - smoothstep(0.38, 0.5, lat));
   float dry = clamp(desertBelt * 1.3 * smoothstep(0.35, 0.65, noise3(q * 2.2 + 7.0)) + 0.15 * (noise3(q * 6.0) - 0.5), 0.0, 1.0);
   vec3 forest = mix(vec3(0.03, 0.09, 0.03), vec3(0.1, 0.16, 0.06), smoothstep(0.3, 0.7, lat));
   vec3 ground = mix(forest, vec3(0.5, 0.4, 0.25), dry);
-  ground = mix(ground, vec3(0.28, 0.24, 0.2), ridge);
+  ground = mix(ground, vec3(0.32, 0.27, 0.22), ridge * 1.3);
   ground = mix(ground, vec3(0.85, 0.87, 0.9), smoothstep(0.75, 0.95, elev + ridge * 0.4));
   ground *= 0.8 + 0.25 * noise3(q * 18.0) + 0.15 * noise3(q * 46.0);
   // Rios e vales mais escuros: aprofunda a leitura do relevo.
@@ -619,7 +641,8 @@ vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
   // Nuvens numa casca acima do chão: perto da borda elas se deslocam (paralaxe).
   float ndv0 = max(dot(m, -rm), 0.05);
   vec3 mc = normalize(m - rm * 0.012 / ndv0);
-  float cloud = earthCloud(mc, t, seed);
+  float cov = earthCloudRaw(mc, t, seed);
+  float cloud = smoothstep(0.52, 0.72, cov);
   // Uma amostra só na direção do sol serve para duas coisas: sombra no chão e volume da nuvem.
   vec3 toSun = normalize(lm - m * dot(lm, m));
   float cloudSun = earthCloud(normalize(m + toSun * 0.035), t, seed);
@@ -635,10 +658,30 @@ vec3 earthWorld(vec3 n, vec3 rd, vec3 lig, float t, float seed) {
   col += vec3(1.0, 0.93, 0.82) * sp * (1.0 - land) * (1.0 - ice) * max(ndlS, 0.0) * cloudShadow;
 
   // Volume da nuvem: mais clara onde fica mais fina para o lado do sol, base mais escura.
-  float thick = clamp(0.55 + (cloud - cloudSun) * 1.4, 0.15, 1.2);
+  // Nuvens em volume: camadas dentro da casca, de cima para baixo, cada uma com o seu
+  // deslocamento (paralaxe) e o seu recorte de altura: topos recortados e claros, base
+  // cheia e escura; a luz que chega embaixo é a que sobrou depois das camadas de cima.
   float difC = max(ndlS, 0.0);
-  vec3 cloudCol = vec3(0.96, 0.97, 1.0) * (difC * 1.2 * thick + 0.012) + vec3(1.0, 0.6, 0.35) * smoothstep(0.25, 0.0, ndlS) * difC * 0.6;
-  col = mix(col, cloudCol, cloud * 0.92);
+  float sunset = smoothstep(0.25, 0.0, ndlS) * difC;
+  vec3 cAcc = vec3(0.0);
+  float cTr = 1.0;
+  float above = 0.0;
+  for (int i = 0; i < CLOUD_LAYERS; i++) {
+    float af = 1.0 - (float(i) + 0.5) / float(CLOUD_LAYERS);
+    vec3 mi = normalize(m - rm * (0.004 + 0.018 * af) / ndv0);
+    float det = fbm3(mi * 16.0 + seed * 7.0 + t * 0.003);
+    float d = smoothstep(0.54 + af * 0.12, 0.6 + af * 0.12, cov + (det - 0.5) * 0.24);
+    float lightIn = exp(-above * 1.6) * (1.0 - cloudSun * 0.45 * (1.0 - af));
+    vec3 cc = vec3(0.97, 0.98, 1.0) * (difC * (0.55 + 0.9 * lightIn) + 0.015) + vec3(1.0, 0.58, 0.32) * sunset * 0.7;
+    // Borda iluminada por trás (prata) quando o sol está atrás da nuvem.
+    cc += vec3(1.0, 0.95, 0.85) * pow(max(dot(rm, lm), 0.0), 6.0) * difC * (1.0 - d) * 0.6;
+    float a = d * 0.62;
+    cAcc += cTr * cc * a;
+    cTr *= 1.0 - a;
+    above += d;
+  }
+  col = col * cTr + cAcc;
+  cloud = 1.0 - cTr;
 
   float night = smoothstep(0.05, -0.2, ndlS);
   float city = smoothstep(0.66, 0.92, noise3(q * 42.0)) * smoothstep(0.45, 0.7, noise3(q * 6.0)) * land * (1.0 - ice) * (1.0 - cloud);
@@ -660,6 +703,7 @@ vec3 atmosphere(vec3 ro, vec3 rd, vec3 c, float R, vec3 lig, float tSurf, out fl
   if (t1 <= t0) return vec3(0.0);
   float ds = (t1 - t0) / 6.0;
   vec3 acc = vec3(0.0);
+  float accM = 0.0;
   float od = 0.0;
   for (int i = 0; i < 6; i++) {
     vec3 p = oc + rd * (t0 + ds * (float(i) + 0.5));
@@ -669,13 +713,18 @@ vec3 atmosphere(vec3 ro, vec3 rd, vec3 c, float R, vec3 lig, float tSurf, out fl
     float sun = dot(p / r, lig);
     float lit = smoothstep(-0.25, 0.3, sun);
     vec3 tint = mix(vec3(1.0, 0.38, 0.12), vec3(0.3, 0.55, 1.0), smoothstep(-0.05, 0.35, sun));
-    acc += tint * lit * dens * ds * exp(-od * 0.6);
+    float ext = exp(-od * 0.6);
+    acc += tint * lit * dens * ds * ext;
+    accM += lit * dens * dens * ds * ext;
     od += dens * ds / R;
   }
   float mu = dot(rd, lig);
-  float phase = 0.75 + 0.6 * mu * mu;
+  float phaseR = 0.75 * (1.0 + mu * mu);
+  // Mie (Henyey-Greenstein, g = 0.72): halo forte olhando na direção do sol.
+  float g = 0.72;
+  float phaseM = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.08;
   trans = exp(-od * 1.2);
-  return acc * phase * 3.2 / R;
+  return (acc * phaseR * 3.2 + vec3(1.0, 0.9, 0.75) * accM * phaseM * 2.4) / R;
 }
 
 // Cor de algo incandescente pela temperatura (0 frio, 1 muito quente).
@@ -1208,6 +1257,26 @@ vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, out fl
     return vec3(0.0);
   }
   hitT = t;
+#if FOG_STEPS > 0
+  // Névoa em volume com raios de luz: a luz da Terra passa entre os prédios e acende a
+  // névoa só onde nenhum prédio fica entre o ponto e ela.
+  float tv = min(t, 26.0);
+  float stp = tv / float(FOG_STEPS);
+  float jit = hash2(gl_FragCoord.xy + fract(uTime) * 17.0);
+  float shafts = 0.0;
+  for (int i = 0; i < FOG_STEPS; i++) {
+    vec3 pv = ro + rd * stp * (float(i) + jit);
+    float lit = 1.0;
+    for (int j = 1; j <= 2; j++) {
+      vec3 pl = pv + ld * (0.55 * float(j) * float(j));
+      vec2 cl = floor(pl.xz);
+      if (!cityStreet(cl) && pl.y < cityHeight(cl)) lit = 0.0;
+    }
+    shafts += lit * exp(-pv.y * 0.7) * stp;
+  }
+  float phS = 0.6 + 1.4 * pow(max(dot(rd, ld), 0.0), 4.0);
+  col += vec3(0.22, 0.34, 0.7) * shafts * 0.03 * phS;
+#endif
   // Névoa em camadas: perto nítido, longe azulado e esmaecido; quente perto do chão.
   vec3 haze = mix(vec3(0.32, 0.22, 0.17) * 0.4, skyCol * 0.9, smoothstep(0.0, 0.22, rd.y + 0.02));
   float fog = 1.0 - exp(-max(t - 1.5, 0.0) * 0.05);
@@ -1301,7 +1370,8 @@ vec3 sceneCollision(vec2 uv, float k) {
   uv -= dv0 / dl0 * ringP * 0.06;
 
   vec3 rd = normalize(fw * focal + uv.x * rt + uv.y * up);
-  vec3 lig = normalize(vec3(0.85, 0.4, -0.35));
+  // Sol de lado (vem da esquerda da câmera): relevo e nuvens ganham sombra e terminador.
+  vec3 lig = normalize(vec3(0.42, 0.45, -0.79));
   // Do chão, o Sol bate de lado na outra Terra: metade acesa com relevo e sombra,
   // terminador nítido e luzes de cidade no lado da noite.
   vec3 ligG = normalize(cross(n0, towardB) * 0.75 - towardB * 0.75 + n0 * 0.2);
