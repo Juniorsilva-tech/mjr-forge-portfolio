@@ -37,7 +37,8 @@ uniform float uWarp;
 #define PARTICLES ${particles}
 #define SYN_STEPS ${synSteps}
 #define BELICO_STEPS ${belicoSteps}
-#define BQ 2.15
+#define BQ 1.5
+#define BELICO_ANGLE 0.9
 #define SPARKS ${Math.round(particles * 0.4)}
 #define SHADOW_STEPS ${shadowSteps}
 #define EARTH_RELIEF ${relief}
@@ -766,7 +767,7 @@ float belicoCut(vec3 n) {
   vec3 q = n * BQ;
   // Poucas fendas grandes e fundas (onde fica o ouro).
   float big = abs(fbm3(q * 0.7) - 0.5);
-  float w = 0.022 + 0.026 * noise3(q * 1.6 + 5.0) + 0.008 * noise3(q * 13.0);
+  float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.01 * noise3(q * 13.0);
   float deep = smoothstep(w, w * 0.3, big);
   // Fragmentos de ouro com geometria no fundo das fendas: células domadas que sobem do fundo.
   float nug = crack3(q * 5.0 + 2.0);
@@ -784,7 +785,7 @@ float belicoCut(vec3 n) {
 float belicoDeep(vec3 n) {
   vec3 q = n * BQ;
   float big = abs(fbm3(q * 0.7) - 0.5);
-  float w = 0.022 + 0.026 * noise3(q * 1.6 + 5.0) + 0.008 * noise3(q * 13.0);
+  float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.01 * noise3(q * 13.0);
   return smoothstep(w, w * 0.3, big);
 }
 
@@ -863,7 +864,8 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   ao *= 1.0 - smoothstep(0.35, 1.0, cut) * 0.55;
 
   // Luzes fixas no mundo; o planeta gira por baixo delas (tudo aqui está no referencial dele).
-  vec3 key = normalize(vec3(0.32, 0.52, -0.8));
+  // Luz de estúdio suave, de frente e de cima, como na foto.
+  vec3 key = normalize(vec3(0.62, 0.62, -0.48));
   vec3 fill = normalize(vec3(0.5, -0.3, 0.4));
   vec3 rimL = normalize(vec3(-0.6, 0.35, 0.75));
   vec3 sideL = normalize(vec3(0.8, 0.25, -0.4));
@@ -873,7 +875,7 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   sideL.xz = spinB * sideL.xz;
   vec3 q = n0 * BQ;
   // Lado do dia e lado da noite: o terminador dá leitura de planeta.
-  float day = smoothstep(-0.28, 0.25, dot(n0, key));
+  float day = smoothstep(-0.55, 0.2, dot(n0, key));
   // Textura de pedra áspera só na luz (normal com microrrelevo).
   float shadow = belicoShadow(p + nrm * 0.004 * Rb, key, Rb);
   nrm = normalize(nrm + (vec3(noise3(q * 20.0), noise3(q * 20.0 + 4.0), noise3(q * 20.0 + 8.0)) - 0.5) * 0.012);
@@ -891,8 +893,8 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   // Reflexo de estúdio: uma caixa de luz grande em cima e um rebatedor suave de lado.
   vec3 refl = reflect(rd, fn);
   float env = (smoothstep(0.15, 0.85, refl.y) * 1.6 + smoothstep(0.4, 0.95, dot(refl, sideL)) * 0.7) * mix(0.18, 1.0, day) + 0.05;
-  vec3 gold = mix(vec3(0.6, 0.38, 0.1), vec3(1.0, 0.82, 0.42), facet);
-  vec3 goldCol = gold * (0.12 + max(dot(fn, key), 0.0) * 0.45) + gold * env * 0.95 + vec3(1.0, 0.92, 0.7) * gspec * 3.0;
+  vec3 gold = mix(vec3(0.5, 0.3, 0.06), vec3(0.95, 0.7, 0.26), facet);
+  vec3 goldCol = gold * (0.12 + max(dot(fn, key), 0.0) * 0.45) + gold * env * 0.8 + vec3(1.0, 0.9, 0.65) * gspec * 2.6;
   goldCol += gold * (0.25 + heat) * 0.9;
   // No lado da noite o ouro das fendas ainda brilha de leve, como luzes de cidade.
   goldCol += vec3(1.0, 0.68, 0.28) * (1.0 - day) * 0.22;
@@ -902,7 +904,7 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   vec3 stone = vec3(0.98, 0.975, 0.96) * (0.96 + 0.04 * noise3(q * 3.0)) * (1.0 - vein * 0.1);
   float dif = max(dot(nrm, key), 0.0);
   float wrap = dot(nrm, key) * 0.5 + 0.5;
-  vec3 stoneCol = stone * (dif * 1.55 * shadow + wrap * 0.42 * mix(0.65, 1.0, shadow) * day + max(dot(nrm, fill), 0.0) * 0.14 + 0.035 + 0.12 * day);
+  vec3 stoneCol = stone * (dif * 1.0 * shadow + wrap * 0.5 * mix(0.65, 1.0, shadow) * day + max(dot(nrm, fill), 0.0) * 0.12 + 0.03 + 0.08 * day);
   stoneCol += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-key, nrm), -rd), 0.0), 20.0) * 0.12 * shadow;
 
   // Fios de ouro finos na superfície, como nas rachaduras pequenas da foto.
@@ -1632,7 +1634,8 @@ vec3 sceneCollision(vec2 uv, float k) {
     col = mix(col, space, studio * 0.85);
     vec3 hp;
     // O raio entra no referencial do planeta: relevo, silhueta e textura giram juntos.
-    mat2 spinB = rot(uTime * 0.05);
+    // Parado, como na foto: o ângulo que mostra as duas grandes fendas de ouro.
+    mat2 spinB = rot(BELICO_ANGLE);
     vec3 roO = ro - mid;
     roO.xz = spinB * roO.xz;
     vec3 rdO = rd;
@@ -1657,7 +1660,7 @@ vec3 sceneCollision(vec2 uv, float k) {
     col += vec3(1.0, 0.6, 0.25) * exp(-max(gS, 0.0) * 3.0) * 0.3 * form * (1.0 - studio * 0.85);
     // Atmosfera fina, branca e dourada, mais forte no lado do sol.
     vec3 cpB = ro + rd * dot(mid - ro, rd) - mid;
-    float sunSide = smoothstep(-0.3, 0.6, dot(normalize(cpB + 1e-4), normalize(vec3(0.32, 0.52, -0.8))));
+    float sunSide = smoothstep(-0.3, 0.6, dot(normalize(cpB + 1e-4), normalize(vec3(0.62, 0.62, -0.48))));
     float halo = exp(-abs(gS) / (0.035 * Rb)) * (gS > 0.0 ? 1.0 : 0.35) + exp(-max(gS, 0.0) / (0.12 * Rb)) * 0.25;
     col += vec3(1.0, 0.88, 0.66) * halo * sunSide * studio * 0.55;
   }
@@ -1792,7 +1795,7 @@ void main() {
 }
 
 const TIERS = {
-  high: { bhSteps: 90, cubeSteps: 48, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, terrainShadow: 10, scale: 0.5, maxScale: 0.74, fps: 60 },
+  high: { bhSteps: 90, cubeSteps: 48, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, terrainShadow: 10, scale: 0.5, maxScale: 1.0, fps: 60 },
   medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 32, shadowSteps: 8, relief: 1, terrainSteps: 28, terrainShadow: 6, scale: 0.42, fps: 30 },
   low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, terrainSteps: 24, terrainShadow: 4, scale: 0.34, fps: 0 },
 }
