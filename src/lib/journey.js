@@ -1137,19 +1137,15 @@ vec3 sceneCollision(vec2 uv, float k) {
       float wB = smoothstep(-0.25, 0.25, dA - dB);
       vec3 surf;
       float glowA;
-      float glowB;
       // As rachaduras nascem no lado de cada Terra que olha para a outra.
       vec3 faceA = cA + dirAB * R;
       vec3 faceB = cB - dirAB * R;
-      if (wB < 0.02) {
-        surf = lavaCracks(earthWorld(nA, rd, lig, uTime, 0.0), nA, hit, faceA, spread, 0.0, glowA);
-      } else if (wB > 0.98) {
-        surf = lavaCracks(earthWorld(nB, rd, lig, uTime, 1.7), nB, hit, faceB, spread, 1.7, glowB);
-      } else {
-        vec3 sa = lavaCracks(earthWorld(nA, rd, lig, uTime, 0.0), nA, hit, faceA, spread, 0.0, glowA);
-        vec3 sb = lavaCracks(earthWorld(nB, rd, lig, uTime, 1.7), nB, hit, faceB, spread, 1.7, glowB);
-        surf = mix(sa, sb, wB);
-      }
+      // Um só cálculo de superfície por pixel (o da Terra que domina o ponto); a emenda
+      // entre as duas fica coberta pelo magma logo abaixo. Isso mantém o shader pequeno.
+      bool onB = wB > 0.5;
+      vec3 nS = onB ? nB : nA;
+      float seedS = onB ? 1.7 : 0.0;
+      surf = lavaCracks(earthWorld(nS, rd, lig, uTime, seedS), nS, hit, onB ? faceB : faceA, spread, seedS, glowA);
       // Emenda: onde uma Terra entra na outra, magma exposto e crosta revirada.
       float seam = exp(-abs(dA - dB) * mix(3.0, 1.2, melt)) * contactT;
       vec3 nf = normalize(hit - mid);
@@ -1163,23 +1159,16 @@ vec3 sceneCollision(vec2 uv, float k) {
       surf = mix(surf, molten, melt);
       float rimF = pow(1.0 - max(dot(nf, -rd), 0.0), 3.0);
       surf += heatColor(0.6) * rimF * (spread * 0.25 + melt * 0.6);
-      // Atmosfera em volume (só enquanto as Terras ainda existem inteiras).
-      float atmoK = 1.0 - smoothstep(0.36, 0.5, k);
-      if (atmoK > 0.01) {
-        float trA;
-        float trB;
-        vec3 atA = atmosphere(ro, rd, cA, R, lig, tSolid, trA) * (1.0 - skyAmt * 0.85);
-        vec3 atB = atmosphere(ro, rd, cB, R, lig, tSolid, trB);
-        surf = mix(surf, surf * trA * trB + atA + atB, atmoK);
-      }
       col = mix(col, surf, planetOn);
-    } else if (k < 0.5) {
-      // Halo de atmosfera em volta das Terras no espaço.
+    }
+    // Atmosfera em volume (na frente da superfície ou como halo no espaço), um cálculo por Terra.
+    float atmoK = 1.0 - smoothstep(0.36, 0.5, k);
+    if (atmoK > 0.01) {
       float trA;
       float trB;
-      vec3 atA = atmosphere(ro, rd, cA, R, lig, 1e5, trA) * (1.0 - skyAmt * 0.85);
-      vec3 atB = atmosphere(ro, rd, cB, R, lig, 1e5, trB);
-      col = col * trA * trB + (atA + atB) * (1.0 - smoothstep(0.36, 0.5, k));
+      vec3 atA = atmosphere(ro, rd, cA, R, lig, tSolid, trA) * (1.0 - skyAmt * 0.85);
+      vec3 atB = atmosphere(ro, rd, cB, R, lig, tSolid, trB);
+      col = mix(col, col * trA * trB + atA + atB, atmoK);
     }
     // Vista do chão: horizonte, perspectiva aérea e a outra Terra atrás do nosso céu.
     col += vec3(0.3, 0.48, 0.85) * exp(-abs(elevS) * 14.0) * skyAmt * 0.35;
@@ -1584,6 +1573,18 @@ export function createRenderer(gl, tier = 'medium') {
 
   // Todas as cenas compiladas logo no início (uma por programa).
   const scenePrograms = [0, 1, 2, 3, 4].map(id => makeProgram(fragmentSource(config, 0, id)))
+  // Se uma cena não compilar nesta placa, tenta de novo com a versão mais leve dela.
+  const safeConfig = { ...TIERS.low }
+  const sceneSafe = [false, false, false, false, false]
+  function sceneReady(i) {
+    if (ready(scenePrograms[i])) return true
+    if (scenePrograms[i].failed && !sceneSafe[i]) {
+      sceneSafe[i] = true
+      scenePrograms[i] = makeProgram(fragmentSource(safeConfig, 0, i))
+      return ready(scenePrograms[i])
+    }
+    return false
+  }
   let blurP = makeProgram(BLUR_FRAG)
   let compP = makeProgram(COMPOSITE_FRAG)
   const sceneP = scenePrograms[0]
@@ -1724,11 +1725,11 @@ export function createRenderer(gl, tier = 'medium') {
     if (!baked && progress > SCENE_BOUNDS[2] - 0.05) bake()
     const w = width
     const h = height
-    let idx = sceneIndex(progress)
-    // Se a cena ainda está compilando, segue mostrando a anterior pronta.
-    if (!ready(scenePrograms[idx])) idx = ready(scenePrograms[lastIdx]) ? lastIdx : -1
-    if (idx < 0) return false
+    const idx = sceneIndex(progress)
     lastIdx = idx
+    // Cena ainda compilando: não desenha nada (a página mostra a imagem dessa cena),
+    // para o texto e a cena nunca ficarem desencontrados.
+    if (!sceneReady(idx)) return false
     const usePost = post && ready(blurP) && ready(compP)
     drawScene(scenePrograms[idx], usePost ? sceneT.fbo : null, w, h, progress, time, px, py, 1)
     if (!usePost) return true
@@ -1737,7 +1738,7 @@ export function createRenderer(gl, tier = 'medium') {
     let mixAmt = 0
     let flash = 0
     const edge = SCENE_BOUNDS[idx]
-    if (idx < 4 && edge - progress < BW && ready(scenePrograms[idx + 1])) {
+    if (idx < 4 && edge - progress < BW && sceneReady(idx + 1)) {
       const m = smooth(BW, 0, edge - progress)
       drawScene(scenePrograms[idx + 1], nextT.fbo, w, h, progress, time, px, py, 1 - 0.35 * m)
       mixAmt = m * 0.85
@@ -1800,7 +1801,12 @@ export function createRenderer(gl, tier = 'medium') {
 
   function info() {
     const dbg = gl.getExtension('WEBGL_debug_renderer_info')
+    const states = scenePrograms
+      .map((e, i) => (e.u ? (sceneSafe[i] ? 'L' : 'ok') : e.failed ? 'ERRO' : '...'))
+      .map((st, i) => `${i}:${st}`)
+      .join(' ')
     return {
+      states,
       gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
       parallel: Boolean(parallel),
       post: Boolean(post),
@@ -1848,6 +1854,7 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
 
   const debug = typeof location !== 'undefined' && new URLSearchParams(location.search).get('debug') === '1'
   let hud = null
+  let frames = 0
   const recent = []
   let hudTimer = 0
 
@@ -1860,7 +1867,16 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
       pointer.y += (pointer.ty - pointer.y) * 0.05
     }
     const drawn = renderer.draw(progress, frozen ? 8 : (now - startTime) / 1000, pointer.x, pointer.y)
-    // Cena ainda compilando no quadro parado: tenta de novo daqui a pouco.
+    frames += 1
+    // Cena ainda compilando: esconde o canvas e mostra a imagem dessa cena por baixo.
+    const box = canvas.parentElement
+    if (box) {
+      if (drawn) {
+        if (box.dataset.waiting) delete box.dataset.waiting
+      } else {
+        box.dataset.waiting = String(renderer.info().scene)
+      }
+    }
     if (!drawn && frozen) window.setTimeout(() => draw(performance.now()), 120)
   }
 
@@ -1926,6 +1942,8 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
       `FPS ${med ? (1000 / med).toFixed(0) : '-'}  quadro ${med.toFixed(1)} ms  pior ${worst.toFixed(1)} ms\n` +
       `cena ${inf.scene}  nível ${tier}  escala ${scale.toFixed(2)}  ${canvas.width}x${canvas.height}\n` +
       `modo ${frozen ? 'parado' : 'animado'}  pós ${inf.post ? 'sim' : 'não'}  compilação paralela ${inf.parallel ? 'sim' : 'não'}\n` +
+      `cenas ${inf.states}  quadros ${frames}\n` +
+      `(o FPS para no limite da tela; quadro igual ao pior = sobra de folga)\n` +
       `GPU ${String(inf.gpu).slice(0, 70)}`
   }
 
@@ -1995,6 +2013,7 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
       window.removeEventListener('pointermove', onPointer)
       document.removeEventListener('visibilitychange', onVisibility)
       hud?.remove()
+      if (canvas.parentElement) delete canvas.parentElement.dataset.waiting
       gl.getExtension('WEBGL_lose_context')?.loseContext()
     },
   }

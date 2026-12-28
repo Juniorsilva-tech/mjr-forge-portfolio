@@ -148,3 +148,18 @@ button:focus-visible {
     scroll-behavior: auto;
   }
 }
+
+/* Cena ainda compilando no WebGL: mostra a imagem dela no lugar do canvas. */
+.cosmos[data-waiting] .cosmos-canvas { opacity: 0; }
+.cosmos[data-waiting='0'] .cosmos-poster { background-image: url('/poster-desktop.webp'); }
+.cosmos[data-waiting='1'] .cosmos-poster { background-image: url('/poster-1-desktop.webp'); }
+.cosmos[data-waiting='2'] .cosmos-poster { background-image: url('/poster-2-desktop.webp'); }
+.cosmos[data-waiting='3'] .cosmos-poster { background-image: url('/poster-3-desktop.webp'); }
+.cosmos[data-waiting='4'] .cosmos-poster { background-image: url('/poster-4-desktop.webp'); }
+@media (max-aspect-ratio: 1/1) {
+  .cosmos[data-waiting='0'] .cosmos-poster { background-image: url('/poster-mobile.webp'); }
+  .cosmos[data-waiting='1'] .cosmos-poster { background-image: url('/poster-1-mobile.webp'); }
+  .cosmos[data-waiting='2'] .cosmos-poster { background-image: url('/poster-2-mobile.webp'); }
+  .cosmos[data-waiting='3'] .cosmos-poster { background-image: url('/poster-3-mobile.webp'); }
+  .cosmos[data-waiting='4'] .cosmos-poster { background-image: url('/poster-4-mobile.webp'); }
+}
