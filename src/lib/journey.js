@@ -17,10 +17,11 @@ attribute vec2 aPos;
 void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 `
 
-function fragmentSource({ bhSteps, cubeSteps, particles, synSteps, belicoSteps, shadowSteps, relief, terrainSteps, terrainShadow }, bake = 0) {
+function fragmentSource({ bhSteps, cubeSteps, particles, synSteps, belicoSteps, shadowSteps, relief, terrainSteps, terrainShadow }, bake = 0, sceneId = 0) {
   return `
 precision highp float;
 #define BAKE ${bake}
+#define SCENE_ID ${bake ? -1 : sceneId}
 #define TERRAIN_SHADOW ${terrainShadow}
 uniform sampler2D uBelicoTex;
 uniform sampler2D uTerrainTex;
@@ -29,6 +30,7 @@ uniform vec2 uRes;
 uniform float uTime;
 uniform float uP;
 uniform vec2 uPointer;
+uniform float uWarp;
 
 #define BH_STEPS ${bhSteps}
 #define CUBE_STEPS ${cubeSteps}
@@ -129,6 +131,7 @@ vec3 flyField(vec2 uv, float speed, float t, vec3 tintA, vec3 tintB) {
 }
 
 /* ------------------------------------------------ 0. tesserato ---- */
+#if SCENE_ID == 0
 
 vec3 project4(vec4 v, float t, float camDist) {
   v.xw = rot(t * 0.55) * v.xw;
@@ -199,7 +202,9 @@ vec3 sceneTesseract(vec2 uv, float k) {
   return col;
 }
 
+#endif
 /* --------------------------------------------- 1. dentro do cubo ---- */
+#if SCENE_ID == 1
 
 float sdBoxFrame(vec3 p, vec3 b, float e) {
   p = abs(p) - b;
@@ -228,7 +233,10 @@ vec3 sceneCube(vec2 uv, float k) {
     tint = mix(tint, vec3(1.0, 0.5, 0.2), step(0.85, fract(cell * 0.37)));
     // Rastros de luz correndo pelas arestas: faixas que andam ao longo da moldura.
     float run = fract((q.x + q.y + q.z) * 0.35 - uTime * 0.9 + cell * 0.31);
-    float streakL = pow(smoothstep(0.0, 1.0, run), 18.0) * 2.5;
+    float r2 = run * run;
+    float r4 = r2 * r2;
+    float r8 = r4 * r4;
+    float streakL = r8 * r8 * r2 * 2.5;
     col += tint * (0.012 + 0.03 * streakL) / (0.02 + d * d * 40.0) * exp(-t * 0.08);
     t += max(d * 0.8, 0.04);
     if (t > 28.0) break;
@@ -243,7 +251,9 @@ vec3 sceneCube(vec2 uv, float k) {
   return col * 0.9;
 }
 
+#endif
 /* ------------------------------------------ 2. buraco de minhoca ---- */
+#if SCENE_ID == 2
 
 vec3 sceneWormhole(vec2 uv, float k) {
   // Distorção: o espaço do túnel ondula (lente gravitacional viva).
@@ -292,7 +302,9 @@ vec3 sceneWormhole(vec2 uv, float k) {
   return col;
 }
 
+#endif
 /* ---------------------------------------- 3. horizonte de eventos ---- */
+#if SCENE_ID == 3
 
 // Perfil de brilho do disco: borda interna quente (perto da órbita estável), apagando para fora.
 float diskProfile(float r) {
@@ -409,7 +421,9 @@ vec3 sceneBlackHole(vec2 uv, float k) {
   return col;
 }
 
+#endif
 /* ---------------------------------------------- 4. colisão de mundos ---- */
+#if SCENE_ID == 4 || BAKE > 0
 
 // Ruído 3D direto na esfera: sem costura nenhuma na superfície dos mundos.
 float noise3(vec3 p) {
@@ -1227,14 +1241,24 @@ vec3 sceneCollision(vec2 uv, float k) {
   return col;
 }
 
+#endif
 /* ------------------------------------------------------- montagem ---- */
 
-vec3 scene(int idx, vec2 uv) {
-  if (idx == 0) return sceneTesseract(uv, clamp(uP / B0, 0.0, 1.0));
-  if (idx == 1) return sceneCube(uv, clamp((uP - B0) / (B1 - B0), 0.0, 1.0));
-  if (idx == 2) return sceneWormhole(uv, clamp((uP - B1) / (B2 - B1), 0.0, 1.0));
-  if (idx == 3) return sceneBlackHole(uv, clamp((uP - B2) / (B3 - B2), 0.0, 1.0));
+// Cada cena é um programa separado: a placa de vídeo só carrega o código da cena da vez.
+vec3 scene(vec2 uv) {
+#if SCENE_ID == 0
+  return sceneTesseract(uv, clamp(uP / B0, 0.0, 1.0));
+#elif SCENE_ID == 1
+  return sceneCube(uv, clamp((uP - B0) / (B1 - B0), 0.0, 1.0));
+#elif SCENE_ID == 2
+  return sceneWormhole(uv, clamp((uP - B1) / (B2 - B1), 0.0, 1.0));
+#elif SCENE_ID == 3
+  return sceneBlackHole(uv, clamp((uP - B2) / (B3 - B2), 0.0, 1.0));
+#elif SCENE_ID == 4
   return sceneCollision(uv, clamp((uP - B3) / (1.0 - B3), 0.0, 1.0));
+#else
+  return vec3(0.0);
+#endif
 }
 
 float win(float p, float a, float b, float c, float d) {
@@ -1289,25 +1313,9 @@ void main() {
   // e a cena recua um pouco para dar ar às letras.
   uv *= 1.0 + 0.3 * focus;
 
-  int idx = 4;
-  float edge = B3;
-  if (uP < B0) { idx = 0; edge = B0; }
-  else if (uP < B1) { idx = 1; edge = B1; }
-  else if (uP < B2) { idx = 2; edge = B2; }
-  else if (uP < B3) { idx = 3; edge = B3; }
-
-  vec3 col = scene(idx, uv);
-
-  // Travessia: perto da fronteira, mistura com a próxima cena e acende um clarão.
-  float toNext = edge - uP;
-  if (idx < 4 && toNext < BW) {
-    float m = smoothstep(BW, 0.0, toNext);
-    vec2 warp = uv * (1.0 - 0.35 * m);
-    col = mix(col, scene(idx + 1, warp), m * 0.85);
-    col += vec3(0.9, 0.8, 1.0) * pow(m, 3.0) * 0.6 * exp(-length(uv) * 1.5);
-  }
-  float fromPrev = uP - (idx == 0 ? -1.0 : (idx == 1 ? B0 : (idx == 2 ? B1 : (idx == 3 ? B2 : B3))));
-  if (fromPrev < BW) col += vec3(0.9, 0.8, 1.0) * smoothstep(BW, 0.0, fromPrev) * 0.35 * exp(-length(uv) * 1.5);
+  // Na travessia, a próxima cena é desenhada à parte já se aproximando (uWarp < 1);
+  // a mistura e o clarão acontecem na composição.
+  vec3 col = scene(uv * uWarp);
 
   // Poeira por cima de tudo, menos no fechamento preto.
   col += dustLayer(uv, uP) * (1.0 - smoothstep(0.92, 0.95, uP));
@@ -1354,7 +1362,7 @@ void main() {
 }
 
 const TIERS = {
-  high: { bhSteps: 90, cubeSteps: 56, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, terrainShadow: 10, scale: 0.6, fps: 60 },
+  high: { bhSteps: 90, cubeSteps: 48, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, terrainShadow: 10, scale: 0.5, maxScale: 0.62, fps: 60 },
   medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 32, shadowSteps: 8, relief: 1, terrainSteps: 28, terrainShadow: 6, scale: 0.42, fps: 30 },
   low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, terrainSteps: 24, terrainShadow: 4, scale: 0.34, fps: 0 },
 }
@@ -1392,6 +1400,14 @@ uniform float uTime;
 uniform float uTrans;
 uniform float uBloomAmt;
 uniform float uFx;
+uniform sampler2D uNext;
+uniform float uMix;
+uniform float uFlash;
+vec3 sceneAt(vec2 uv) {
+  vec3 c = texture2D(uScene, uv).rgb;
+  if (uMix > 0.001) c = mix(c, texture2D(uNext, uv).rgb, uMix);
+  return c;
+}
 float grain(vec2 p) {
   return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
@@ -1400,23 +1416,25 @@ void main() {
   vec2 d = uv - 0.5;
   vec4 base = texture2D(uScene, uv);
   vec2 off = d * (0.0025 + 0.012 * uTrans) * uFx;
-  vec3 col = vec3(texture2D(uScene, uv - off).r, base.g, texture2D(uScene, uv + off).b);
+  vec3 col = vec3(sceneAt(uv - off).r, sceneAt(uv).g, sceneAt(uv + off).b);
   float coc = base.a;
   if (coc > 0.02) {
     vec3 acc = col;
     vec2 r = vec2(uRes.y / uRes.x, 1.0) * coc * 0.012;
     for (int i = 0; i < 8; i++) {
       float a = float(i) * 0.785398;
-      acc += texture2D(uScene, uv + vec2(cos(a), sin(a)) * r).rgb;
+      acc += sceneAt(uv + vec2(cos(a), sin(a)) * r);
     }
     col = mix(col, acc / 9.0, clamp(coc * 1.4, 0.0, 1.0));
   }
   if (uTrans > 0.02) {
     vec3 acc = col;
-    for (int i = 1; i <= 6; i++) acc += texture2D(uScene, uv - d * uTrans * 0.035 * float(i)).rgb;
+    for (int i = 1; i <= 6; i++) acc += sceneAt(uv - d * uTrans * 0.035 * float(i));
     col = mix(col, acc / 7.0, uTrans);
   }
   col += texture2D(uBloom, uv).rgb * uBloomAmt;
+  vec2 cuv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+  col += vec3(0.9, 0.8, 1.0) * uFlash * exp(-length(cuv) * 1.5);
   float vig = smoothstep(1.25, 0.35, length(d * vec2(uRes.x / uRes.y, 1.0)));
   col *= mix(0.45, 1.0, vig);
   col += (grain(gl_FragCoord.xy + fract(uTime * 7.0) * 91.0) - 0.5) * 0.05 * uFx;
@@ -1436,8 +1454,8 @@ function compile(gl, type, source) {
   return shader
 }
 
-export function getFragmentSource(tier = 'high', bake = 0) {
-  return fragmentSource(TIERS[tier] ?? TIERS.high, bake)
+export function getFragmentSource(tier = 'high', bake = 0, sceneId = 4) {
+  return fragmentSource(TIERS[tier] ?? TIERS.high, bake, sceneId)
 }
 
 export const VERTEX_SOURCE = VERTEX
@@ -1453,30 +1471,59 @@ function transitionAmount(p) {
 export function createRenderer(gl, tier = 'medium') {
   const config = { ...(TIERS[tier] ?? TIERS.medium) }
 
+  // Compila sem esperar: com KHR_parallel_shader_compile o navegador compila em paralelo
+  // e a página não trava; o programa só é usado quando estiver pronto.
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
   function makeProgram(fragment) {
     const prog = gl.createProgram()
-    gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VERTEX))
-    gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, fragment))
+    const vs = gl.createShader(gl.VERTEX_SHADER)
+    gl.shaderSource(vs, VERTEX)
+    gl.compileShader(vs)
+    const fs = gl.createShader(gl.FRAGMENT_SHADER)
+    gl.shaderSource(fs, fragment)
+    gl.compileShader(fs)
+    gl.attachShader(prog, vs)
+    gl.attachShader(prog, fs)
     gl.bindAttribLocation(prog, 0, 'aPos')
     gl.linkProgram(prog)
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link')
-    const u = {}
-    const count = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS)
-    for (let i = 0; i < count; i++) {
-      const name = gl.getActiveUniform(prog, i).name
-      u[name] = gl.getUniformLocation(prog, name)
+    return { prog, vs, fs, u: null, failed: false }
+  }
+  function ready(entry) {
+    if (entry.u) return true
+    if (entry.failed) return false
+    if (parallel && !gl.getProgramParameter(entry.prog, parallel.COMPLETION_STATUS_KHR)) return false
+    if (!gl.getProgramParameter(entry.prog, gl.LINK_STATUS)) {
+      entry.failed = true
+      return false
     }
-    return { prog, u }
+    const u = {}
+    const count = gl.getProgramParameter(entry.prog, gl.ACTIVE_UNIFORMS)
+    for (let i = 0; i < count; i++) {
+      const name = gl.getActiveUniform(entry.prog, i).name
+      u[name] = gl.getUniformLocation(entry.prog, name)
+    }
+    entry.u = u
+    return true
+  }
+  function waitReady(entry) {
+    // Sem a extensão, a primeira consulta já espera a compilação terminar.
+    if (!ready(entry) && !parallel) throw new Error('link')
+    return entry
   }
 
-  const sceneP = makeProgram(fragmentSource(config, 0))
-  let blurP = null
-  let compP = null
-  try {
-    blurP = makeProgram(BLUR_FRAG)
-    compP = makeProgram(COMPOSITE_FRAG)
-  } catch {
-    blurP = null
+  // Todas as cenas compiladas logo no início (uma por programa).
+  const scenePrograms = [0, 1, 2, 3, 4].map(id => makeProgram(fragmentSource(config, 0, id)))
+  let blurP = makeProgram(BLUR_FRAG)
+  let compP = makeProgram(COMPOSITE_FRAG)
+  const sceneP = scenePrograms[0]
+  if (!parallel) {
+    waitReady(sceneP)
+    try {
+      waitReady(blurP)
+      waitReady(compP)
+    } catch {
+      blurP = null
+    }
   }
 
   const buffer = gl.createBuffer()
@@ -1524,6 +1571,8 @@ export function createRenderer(gl, tier = 'medium') {
     ]) {
       sizeTarget(target, w, h)
       const prog = makeProgram(fragmentSource(config, mode))
+      if (parallel) while (!ready(prog) && !prog.failed) gl.getProgramParameter(prog.prog, gl.LINK_STATUS)
+      if (!ready(prog)) continue
       gl.useProgram(prog.prog)
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo)
       gl.viewport(0, 0, w, h)
@@ -1537,6 +1586,7 @@ export function createRenderer(gl, tier = 'medium') {
 
   let post = Boolean(blurP)
   const sceneT = post ? makeTarget() : null
+  const nextT = post ? makeTarget() : null
   const bloomA = post ? makeTarget() : null
   const bloomB = post ? makeTarget() : null
   const fxAmount = tier === 'low' ? 0.6 : 1
@@ -1550,7 +1600,7 @@ export function createRenderer(gl, tier = 'medium') {
     if (post) {
       const bw = Math.max(1, Math.round(w / 4))
       const bh = Math.max(1, Math.round(h / 4))
-      post = sizeTarget(sceneT, w, h) && sizeTarget(bloomA, bw, bh) && sizeTarget(bloomB, bw, bh)
+      post = sizeTarget(sceneT, w, h) && sizeTarget(nextT, w, h) && sizeTarget(bloomA, bw, bh) && sizeTarget(bloomB, bw, bh)
     }
   }
 
@@ -1564,14 +1614,22 @@ export function createRenderer(gl, tier = 'medium') {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
-  function draw(progress, time, px = 0, py = 0) {
-    // Só precisa das texturas quando a colisão está perto.
-    if (!baked && progress > SCENE_BOUNDS[2] - 0.05) bake()
-    const w = width
-    const h = height
-    gl.useProgram(sceneP.prog)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, post ? sceneT.fbo : null)
+  const BW = 0.03
+  function sceneIndex(p) {
+    let i = 0
+    while (i < SCENE_BOUNDS.length && p >= SCENE_BOUNDS[i]) i += 1
+    return i
+  }
+  const smooth = (a, b, x) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+
+  function drawScene(entry, target, w, h, progress, time, px, py, warp) {
+    gl.useProgram(entry.prog)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target)
     gl.viewport(0, 0, w, h)
+    const u = entry.u
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, belicoT.tex)
     gl.activeTexture(gl.TEXTURE3)
@@ -1579,15 +1637,42 @@ export function createRenderer(gl, tier = 'medium') {
     gl.activeTexture(gl.TEXTURE4)
     gl.bindTexture(gl.TEXTURE_2D, detailT.tex)
     gl.activeTexture(gl.TEXTURE0)
-    gl.uniform1i(sceneP.u.uBelicoTex, 2)
-    gl.uniform1i(sceneP.u.uTerrainTex, 3)
-    gl.uniform1i(sceneP.u.uBelicoDetail, 4)
-    gl.uniform2f(sceneP.u.uRes, w, h)
-    gl.uniform1f(sceneP.u.uTime, time)
-    gl.uniform1f(sceneP.u.uP, progress)
-    gl.uniform2f(sceneP.u.uPointer, px, py)
+    if (u.uBelicoTex) gl.uniform1i(u.uBelicoTex, 2)
+    if (u.uTerrainTex) gl.uniform1i(u.uTerrainTex, 3)
+    if (u.uBelicoDetail) gl.uniform1i(u.uBelicoDetail, 4)
+    gl.uniform2f(u.uRes, w, h)
+    gl.uniform1f(u.uTime, time)
+    gl.uniform1f(u.uP, progress)
+    if (u.uPointer) gl.uniform2f(u.uPointer, px, py)
+    if (u.uWarp) gl.uniform1f(u.uWarp, warp)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    if (!post) return
+  }
+
+  let lastIdx = 0
+  function draw(progress, time, px = 0, py = 0) {
+    if (!baked && progress > SCENE_BOUNDS[2] - 0.05) bake()
+    const w = width
+    const h = height
+    let idx = sceneIndex(progress)
+    // Se a cena ainda está compilando, segue mostrando a anterior pronta.
+    if (!ready(scenePrograms[idx])) idx = ready(scenePrograms[lastIdx]) ? lastIdx : -1
+    if (idx < 0) return false
+    lastIdx = idx
+    const usePost = post && ready(blurP) && ready(compP)
+    drawScene(scenePrograms[idx], usePost ? sceneT.fbo : null, w, h, progress, time, px, py, 1)
+    if (!usePost) return true
+
+    // Travessia: a próxima cena entra por cima, já vindo em direção à câmera.
+    let mixAmt = 0
+    let flash = 0
+    const edge = SCENE_BOUNDS[idx]
+    if (idx < 4 && edge - progress < BW && ready(scenePrograms[idx + 1])) {
+      const m = smooth(BW, 0, edge - progress)
+      drawScene(scenePrograms[idx + 1], nextT.fbo, w, h, progress, time, px, py, 1 - 0.35 * m)
+      mixAmt = m * 0.85
+      flash += m * m * m * 0.6
+    }
+    if (idx > 0 && progress - SCENE_BOUNDS[idx - 1] < BW) flash += smooth(BW, 0, progress - SCENE_BOUNDS[idx - 1]) * 0.35
 
     gl.useProgram(blurP.prog)
     gl.activeTexture(gl.TEXTURE0)
@@ -1606,16 +1691,53 @@ export function createRenderer(gl, tier = 'medium') {
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, bloomB.tex)
     gl.uniform1i(compP.u.uBloom, 1)
+    gl.activeTexture(gl.TEXTURE5)
+    gl.bindTexture(gl.TEXTURE_2D, nextT.tex)
+    gl.uniform1i(compP.u.uNext, 5)
     gl.activeTexture(gl.TEXTURE0)
     gl.uniform2f(compP.u.uRes, w, h)
     gl.uniform1f(compP.u.uTime, time)
     gl.uniform1f(compP.u.uTrans, transitionAmount(progress))
     gl.uniform1f(compP.u.uBloomAmt, bloomAmount)
     gl.uniform1f(compP.u.uFx, fxAmount)
+    gl.uniform1f(compP.u.uMix, mixAmt)
+    gl.uniform1f(compP.u.uFlash, flash)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    return true
   }
 
-  return { config, resize, draw, bake }
+  // Desenha cada programa uma vez num pedaço minúsculo: o driver termina de preparar tudo
+  // agora, e não no meio da rolagem quando a cena aparece pela primeira vez.
+  let warmed = false
+  function warm() {
+    if (warmed || !post) return
+    if (![...scenePrograms, blurP, compP].every(e => ready(e) || e.failed)) return
+    warmed = true
+    for (const entry of scenePrograms) {
+      if (entry.u) drawScene(entry, nextT.fbo, 2, 2, 0.5, 0, 0, 0, 1)
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+
+  // Força a compilação de tudo (para quem precisa do quadro na hora, como os testes).
+  function finishCompile() {
+    for (const entry of [...scenePrograms, blurP, compP]) {
+      if (!entry) continue
+      while (!ready(entry) && !entry.failed) gl.getProgramParameter(entry.prog, gl.LINK_STATUS)
+    }
+  }
+
+  function info() {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info')
+    return {
+      gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+      parallel: Boolean(parallel),
+      post: Boolean(post),
+      scene: lastIdx,
+    }
+  }
+
+  return { config, resize, draw, bake, warm, finishCompile, info }
 }
 
 export function createJourney(canvas, { tier = 'medium', animate = true, onFallback } = {}) {
@@ -1653,6 +1775,11 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     renderer.resize(width, height)
   }
 
+  const debug = typeof location !== 'undefined' && new URLSearchParams(location.search).get('debug') === '1'
+  let hud = null
+  const recent = []
+  let hudTimer = 0
+
   function draw(now) {
     if (frozen) {
       progress = progressTarget
@@ -1661,7 +1788,9 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
       pointer.x += (pointer.tx - pointer.x) * 0.05
       pointer.y += (pointer.ty - pointer.y) * 0.05
     }
-    renderer.draw(progress, frozen ? 8 : (now - startTime) / 1000, pointer.x, pointer.y)
+    const drawn = renderer.draw(progress, frozen ? 8 : (now - startTime) / 1000, pointer.x, pointer.y)
+    // Cena ainda compilando no quadro parado: tenta de novo daqui a pouco.
+    if (!drawn && frozen) window.setTimeout(() => draw(performance.now()), 120)
   }
 
   // Quadro parado: desenha só quando a rolagem muda (no máximo ~15 por segundo).
@@ -1673,42 +1802,70 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     }, 66)
   }
 
-  // Se o aparelho não aguenta, reduz a resolução cedo e em passos maiores; no limite, vira
-  // quadro parado. Se sobra folga por bastante tempo, sobe um pouco de volta.
+  // Ajuste de resolução pela mediana de 30 quadros (um pico isolado não conta).
+  // Abaixo de ~40 FPS reduz 15%; com folga por um tempo, sobe de volta.
+  // No computador nunca congela: no pior caso fica na resolução mínima, animando.
+  const minScale = tier === 'high' ? 0.3 : 0.25
   let calm = 0
   function adapt(delta) {
     frameTimes.push(delta)
-    if (frameTimes.length < 20) return
+    if (frameTimes.length < 30) return
     const sorted = [...frameTimes].sort((a, b) => a - b)
-    const typical = sorted[Math.floor(sorted.length * 0.75)]
+    const typical = sorted[Math.floor(sorted.length / 2)]
     frameTimes.length = 0
     const budget = 1000 / config.fps
-    if (typical > budget * 1.25) {
+    if (typical > budget * 1.5) {
       calm = 0
-      if (scale > 0.26) {
-        scale = Math.max(0.25, scale * 0.75)
+      if (scale > minScale + 0.001) {
+        scale = Math.max(minScale, scale * 0.85)
         resize()
-      } else {
+      } else if (tier !== 'high' && typical > budget * 2.5) {
         stop()
         frozen = true
         draw(performance.now())
         onFallback?.('static')
       }
-    } else if (typical < budget * 0.7 && scale < config.scale) {
+    } else if (typical < budget * 1.1 && scale < (config.maxScale ?? config.scale)) {
       calm += 1
-      if (calm >= 4) {
+      if (calm >= 3) {
         calm = 0
-        scale = Math.min(config.scale, scale * 1.15)
+        scale = Math.min(config.maxScale ?? config.scale, scale * 1.1)
         resize()
       }
     }
+  }
+
+  function updateHud(now, delta) {
+    if (!debug) return
+    if (!hud) {
+      hud = document.createElement('div')
+      hud.setAttribute('aria-hidden', 'true')
+      hud.style.cssText = 'position:fixed;left:8px;top:8px;z-index:9999;padding:8px 10px;font:12px/1.45 ui-monospace,monospace;color:#e3bd6a;background:rgba(0,0,0,.78);border:1px solid rgba(227,189,106,.35);border-radius:6px;pointer-events:none;white-space:pre'
+      document.body.appendChild(hud)
+    }
+    if (delta) recent.push(delta)
+    if (recent.length > 90) recent.shift()
+    if (now - hudTimer < 400) return
+    hudTimer = now
+    const sorted = [...recent].sort((a, b) => a - b)
+    const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0
+    const worst = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : 0
+    const inf = renderer.info()
+    hud.textContent =
+      `FPS ${med ? (1000 / med).toFixed(0) : '-'}  quadro ${med.toFixed(1)} ms  pior ${worst.toFixed(1)} ms\n` +
+      `cena ${inf.scene}  nível ${tier}  escala ${scale.toFixed(2)}  ${canvas.width}x${canvas.height}\n` +
+      `modo ${frozen ? 'parado' : 'animado'}  pós ${inf.post ? 'sim' : 'não'}  compilação paralela ${inf.parallel ? 'sim' : 'não'}\n` +
+      `GPU ${String(inf.gpu).slice(0, 70)}`
   }
 
   function loop(now) {
     raf = requestAnimationFrame(loop)
     const delta = now - lastFrame
     if (delta < 1000 / config.fps - 2) return
-    if (lastFrame) adapt(delta)
+    if (lastFrame) {
+      adapt(delta)
+      updateHud(now, delta)
+    }
     lastFrame = now
     draw(now)
   }
@@ -1737,6 +1894,16 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
 
   resize()
   draw(performance.now())
+  if (debug) updateHud(performance.now(), 0)
+  // O relevo pré-calculado sai quando o navegador estiver livre, longe da colisão.
+  const idle = window.requestIdleCallback ?? (cb => window.setTimeout(cb, 1500))
+  const prepare = () => {
+    renderer.warm()
+    renderer.bake()
+  }
+  idle(prepare, { timeout: 4000 })
+  // Se a compilação paralela ainda não acabou, tenta aquecer de novo um pouco depois.
+  window.setTimeout(() => renderer.warm(), 2500)
   window.addEventListener('resize', onResize)
   if (!frozen) window.addEventListener('pointermove', onPointer, { passive: true })
   document.addEventListener('visibilitychange', onVisibility)
@@ -1756,6 +1923,7 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
       window.removeEventListener('resize', onResize)
       window.removeEventListener('pointermove', onPointer)
       document.removeEventListener('visibilitychange', onVisibility)
+      hud?.remove()
       gl.getExtension('WEBGL_lose_context')?.loseContext()
     },
   }
