@@ -38,6 +38,7 @@ uniform float uWarp;
 #define PARTICLES ${particles}
 #define SYN_STEPS ${synSteps}
 #define BELICO_STEPS ${belicoSteps}
+#define HAND_STEPS ${Math.max(24, Math.round(belicoSteps * 0.8))}
 #define BQ 1.5
 #define BELICO_ANGLE 0.95
 #define SPARKS ${Math.round(particles * 0.4)}
@@ -777,13 +778,18 @@ float belicoCanyon(vec3 n) {
   // A rachadura principal atravessa o Brasil de noroeste a sudeste e morre no oceano.
   vec3 a1 = normalize(vec3(0.542, 0.8176, 0.1944));
   float d1 = abs(dot(n, a1) + wob * 0.6);
-  float w1 = 0.05 + 0.025 * noise3(q * 1.7 + 2.0);
-  float m1 = smoothstep(0.62, 0.8, dot(n, NBRAZIL));
+  float w1 = 0.085 + 0.035 * noise3(q * 1.7 + 2.0);
+  float m1 = smoothstep(0.15, 0.45, dot(n, NBRAZIL));
   // Ramos menores saindo da principal, ainda dentro do continente.
   vec3 a2 = normalize(vec3(-0.3, 0.55, -0.78));
   float d2 = abs(dot(n, a2) + wob);
   float m2 = smoothstep(0.78, 0.9, dot(n, NBRAZIL)) * 0.8;
-  return max(smoothstep(w1, w1 * 0.3, d1) * m1, smoothstep(0.03, 0.01, d2) * m2);
+  // A segunda fenda larga da foto, do outro lado do planeta.
+  vec3 a3 = normalize(vec3(-0.25, 0.95, -0.2));
+  float d3 = abs(dot(n, a3) + 0.3 + wob * 1.3);
+  float w3 = 0.075 + 0.035 * noise3(q * 1.9 - 4.0);
+  float m3 = smoothstep(0.35, 0.5, noise3(q * 0.8 - 7.0)) * (1.0 - smoothstep(0.2, 0.5, dot(n, NBRAZIL)));
+  return max(max(smoothstep(w1, w1 * 0.3, d1) * m1, smoothstep(0.03, 0.01, d2) * m2), smoothstep(w3, w3 * 0.35, d3) * m3);
 }
 
 // Mundo bélico com geometria de verdade (campo de altura em volta de uma esfera):
@@ -795,7 +801,7 @@ float belicoCut(vec3 n) {
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.01 * noise3(q * 13.0);
   vec3 wm = worldMap(n);
   float land = smoothstep(0.38, 0.62, wm.r);
-  float deep = smoothstep(w, w * 0.3, big) * 0.45 * land;
+  float deep = smoothstep(w, w * 0.3, big) * 0.75;
   float canyon = belicoCanyon(n);
   deep = max(deep, canyon * 1.3);
   // Fragmentos de ouro com geometria no fundo das fendas: células domadas que sobem do fundo.
@@ -810,8 +816,9 @@ float belicoCut(vec3 n) {
   float rim = smoothstep(0.0, 0.5, canyon) * (1.0 - smoothstep(0.6, 1.0, canyon));
   float chips = (abs(noise3(q * 5.0) - 0.5) * 0.022 + noise3(q * 19.0) * 0.006) * (1.0 + groove * 3.0 + rim * 5.0);
   // Oceanos rebaixados e lisos; a plataforma continental sobe devagar até a costa.
-  float ocean = (1.0 - land) * (0.16 + 0.14 * (1.0 - wm.b));
-  return max(deep, (groove * 0.36 + plate) * land) + (chips + pit) * mix(0.25, 1.0, land) + ocean;
+  // O mapa entra só como relevo: as terras ficam um degrau acima, o resto é o mesmo mundo bélico.
+  float ocean = (1.0 - land) * (0.1 + 0.06 * (1.0 - wm.b));
+  return max(deep, groove * 0.36 + plate) + chips + pit + ocean;
 }
 
 float belicoDeep(vec3 n) {
@@ -819,7 +826,7 @@ float belicoDeep(vec3 n) {
   float big = abs(fbm3(q * 0.7) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.01 * noise3(q * 13.0);
   float land = smoothstep(0.38, 0.62, worldMap(n).r);
-  return max(smoothstep(w, w * 0.3, big) * 0.45 * land, belicoCanyon(n));
+  return max(smoothstep(w, w * 0.3, big) * 0.75, belicoCanyon(n)) + (1.0 - land) * 0.1;
 }
 
 // O relevo do bélico e do chão é pré-calculado uma vez numa textura (16 bits em dois canais);
@@ -923,9 +930,7 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   float deepM = det.y;
   vec3 wmS = worldMap(n0);
   float landS = smoothstep(0.38, 0.62, wmS.r);
-  float coastGold = 1.0 - smoothstep(0.02, 0.07, abs(wmS.r - 0.5));
-  seamGold *= landS;
-  float goldness = max(max(smoothstep(0.45, 0.8, deepM) * smoothstep(0.25, 0.5, cut), seamGold), coastGold * 0.9);
+  float goldness = max(smoothstep(0.45, 0.8, deepM) * smoothstep(0.25, 0.5, cut), seamGold);
   vec3 cellId = floor(q * 9.0 + (noise3(q * 7.0) - 0.5) * 1.0);
   float facet = hash(cellId);
   vec3 fn = normalize(nrm + (vec3(hash(cellId + 1.3), hash(cellId + 2.7), hash(cellId + 4.1)) - 0.5) * 0.28);
@@ -942,17 +947,17 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   // Pedra: branca, com manchas leves, luz de estúdio suave e borda acesa por trás.
   float vein = smoothstep(0.025, 0.0, abs(fbm3(q * 1.8 + vec3(fbm3(q * 1.2), 0.0, 0.0)) - 0.5));
   vec3 stone = vec3(0.98, 0.975, 0.96) * (0.96 + 0.04 * noise3(q * 3.0)) * (1.0 - vein * 0.1);
-  // Oceano: mármore mais frio e polido, um tom abaixo dos continentes.
-  stone = mix(vec3(0.34, 0.35, 0.38) * (0.9 + 0.1 * noise3(q * 2.0)), stone, landS);
+  // Fora das terras, a mesma pedra só um tom mais baixa: o mapa se lê pelo relevo, não pela cor.
+  stone *= mix(0.9, 1.0, landS);
   float dif = max(dot(nrm, key), 0.0);
   float wrap = dot(nrm, key) * 0.5 + 0.5;
   vec3 stoneCol = stone * (dif * 1.0 * shadow + wrap * 0.5 * mix(0.65, 1.0, shadow) * day + max(dot(nrm, fill), 0.0) * 0.12 + 0.03 + 0.08 * day);
   stoneCol += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-key, nrm), -rd), 0.0), 20.0) * 0.12 * shadow;
 
   // Fios de ouro finos na superfície, como nas rachaduras pequenas da foto.
-  float hair = smoothstep(0.011, 0.0, det.z) * smoothstep(0.12, 0.45, noise3(q * 2.0 + 9.0)) * landS;
+  float hair = smoothstep(0.011, 0.0, det.z) * smoothstep(0.12, 0.45, noise3(q * 2.0 + 9.0));
   stoneCol = mix(stoneCol, gold * (0.5 + dif * 0.9) + gspec * 0.6, hair * 0.85);
-  float fineDark = smoothstep(0.006, 0.0, det.w) * smoothstep(0.25, 0.55, noise3(q * 3.0 - 2.0)) * landS;
+  float fineDark = smoothstep(0.006, 0.0, det.w) * smoothstep(0.25, 0.55, noise3(q * 3.0 - 2.0));
   stoneCol *= 1.0 - fineDark * 0.45;
   vec3 col = mix(stoneCol, goldCol, goldness) * mix(0.25, 1.0, ao);
   // O ouro lá dentro ilumina as paredes da fenda.
@@ -991,6 +996,78 @@ bool belicoHit(vec3 ro, vec3 rd, vec3 c, float Rb, out vec3 hp) {
   }
   hp = ro + rd * t - c;
   return true;
+}
+
+// ---- A mão que segura o mundo bélico ----
+// Mão colossal do mesmo mármore com ouro, em concha por baixo do planeta. Coordenadas em
+// raios do planeta, com o centro dele na origem: x para a direita da tela, y para cima,
+// z para a câmera. Os dedos sobem rente à curva do planeta, com uma folga pequena.
+float hSmin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+float hCap(vec3 p, vec3 a, vec3 b, float ra, float rb) {
+  vec3 pa = p - a;
+  vec3 ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - mix(ra, rb, h);
+}
+vec3 hOrbit(float az, float th) {
+  return 1.2 * vec3(sin(th) * cos(az), -cos(th), sin(th) * sin(az));
+}
+float gHandCurl = 1.0;
+float handFinger(vec3 p, float az, float len, float r0) {
+  float c = gHandCurl;
+  vec3 j0 = hOrbit(az, 0.6);
+  vec3 j1 = hOrbit(az, 0.6 + 0.34 * len * c + (1.0 - c) * 0.1);
+  vec3 j2 = hOrbit(az, 0.6 + 0.62 * len * c + (1.0 - c) * 0.3);
+  vec3 j3 = hOrbit(az, 0.6 + 0.84 * len * c + (1.0 - c) * 0.5);
+  // Sem dobrar ainda, o dedo sai mais para fora (a mão se fecha ao subir).
+  vec3 o = normalize(vec3(cos(az), 0.0, sin(az))) * (1.0 - c) * 0.5;
+  j2 += o * 0.6;
+  j3 += o;
+  float d = hCap(p, j0, j1, r0, r0 * 0.94);
+  d = min(d, hCap(p, j1, j2, r0 * 0.93, r0 * 0.86));
+  d = min(d, hCap(p, j2, j3, r0 * 0.85, r0 * 0.74));
+  return d;
+}
+float handSdf(vec3 p) {
+  // Palma: uma concha grossa embaixo do planeta.
+  vec3 pp = p - vec3(0.08, -1.42, 0.0);
+  float palm = (length(pp / vec3(1.0, 0.36, 0.86)) - 1.0) * 0.36;
+  // A concha: o planeta afunda a palma por cima.
+  palm = max(palm, -(length(p) - 1.16));
+  // Punho e antebraço entrando pela parte de baixo, à direita.
+  float arm = hCap(p, vec3(0.35, -1.6, 0.05), vec3(1.6, -4.9, 0.8), 0.46, 0.58);
+  float d = hSmin(palm, arm, 0.45);
+  // Quatro dedos à direita e atrás; o polegar na frente, à esquerda. O Brasil fica livre.
+  d = hSmin(d, handFinger(p, 0.9, 1.1, 0.15), 0.12);
+  d = hSmin(d, handFinger(p, 0.33, 1.28, 0.155), 0.12);
+  d = hSmin(d, handFinger(p, -0.22, 1.22, 0.15), 0.12);
+  d = hSmin(d, handFinger(p, -0.78, 1.0, 0.13), 0.12);
+  // Polegar: mais baixo, mais grosso e mais curto.
+  vec3 t0 = hOrbit(2.55, 0.42) + vec3(-0.08, -0.05, 0.0);
+  vec3 t1 = hOrbit(2.4, 0.78);
+  vec3 t2 = hOrbit(2.2, 0.8 + 0.42 * gHandCurl) + vec3(-0.25, 0.0, 0.15) * (1.0 - gHandCurl);
+  d = hSmin(d, min(hCap(p, t0, t1, 0.19, 0.17), hCap(p, t1, t2, 0.165, 0.135)), 0.14);
+  return d;
+}
+// Juntas dos dedos: anéis de ouro, como emendas de kintsugi.
+float handJoints(vec3 p) {
+  float m = 1.0;
+  for (int f = 0; f < 4; f++) {
+    float az = f == 0 ? 0.9 : (f == 1 ? 0.33 : (f == 2 ? -0.22 : -0.78));
+    float len = f == 0 ? 1.1 : (f == 1 ? 1.28 : (f == 2 ? 1.22 : 1.0));
+    for (int j = 0; j < 3; j++) {
+      float th = 0.6 + (j == 0 ? 0.0 : (j == 1 ? 0.34 : 0.62)) * len;
+      vec3 a = hOrbit(az, th);
+      vec3 b = hOrbit(az, th + 0.05);
+      vec3 dir = normalize(b - a);
+      vec3 pa = p - a;
+      if (length(pa) < 0.24) m = min(m, abs(dot(pa, dir)));
+    }
+  }
+  return m;
 }
 
 // Chão da primeira Terra modelado por código: campo de altura com ruído "ridged"
@@ -1450,7 +1527,9 @@ vec3 sceneCollision(vec2 uv, float k) {
   vec3 n0 = normalize(dirAB * 0.7 + vec3(0.0, 0.7, 0.0));
   vec3 cam0 = n0 * R * 1.012;
   float close = smoothstep(0.68, 0.82, k);
-  vec3 cam1 = mid - side * (16.0 + 2.0 * contactT * (1.0 - mergeT) - 5.5 * close) + vec3(0.0, 1.2 - close * 0.8, 0.0);
+  // Quando a mão chega, a câmera recua e desce o olhar para caber o planeta e a mão.
+  float holdK = smoothstep(0.72, 0.86, k);
+  vec3 cam1 = mid - side * (16.0 + 2.0 * contactT * (1.0 - mergeT) - 5.5 * close + 3.5 * holdK) + vec3(0.0, 1.2 - close * 0.8, 0.0);
   // Câmera em três tempos: na rua olhando a outra Terra; sobe por cima da cidade e sai da
   // primeira Terra (o horizonte dela embaixo, a outra Terra à frente, cada vez maior);
   // depois abre de lado para mostrar as duas se chocando.
@@ -1465,7 +1544,7 @@ vec3 sceneCollision(vec2 uv, float k) {
   vec3 hz = normalize(towardB - n0 * dot(towardB, n0));
   vec3 look0 = cam0 + normalize(hz * 0.88 + n0 * 0.47) * 10.0;
   // Olhando a outra Terra com a borda da nossa embaixo do quadro.
-  vec3 tgt = mix(mix(look0, mix(cB, cA, 0.3), rise), mid, swing);
+  vec3 tgt = mix(mix(look0, mix(cB, cA, 0.3), rise), mid - vec3(0.0, R * 0.75 * holdK * (wide ? 1.0 : 0.0), 0.0), swing);
   vec3 fw = normalize(tgt - ro);
   vec3 upRef = normalize(mix(mix(n0, normalize(camMid - cA), rise), vec3(0.0, 1.0, 0.0), swing));
   vec3 rt = normalize(cross(upRef, fw));
@@ -1862,8 +1941,29 @@ vec3 sceneCollision(vec2 uv, float k) {
     // Frente de formação: o mapa se forma a partir do Brasil, devagar e pesado.
     float formK = smoothstep(0.63, 0.82, k);
     gFront = mix(1.05, -1.15, formK * formK * (3.0 - 2.0 * formK));
-    if (belicoHit(roO, rdO, vec3(0.0), Rb, hp)) {
+    // A mão sobe de baixo depois que o mundo se forma e fecha os dedos em volta dele.
+    float handK = holdK;
+    float handOff = (1.0 - handK) * (1.0 - handK) * 4.5;
+    gHandCurl = smoothstep(0.78, 0.88, k);
+    // No celular o quadro gira 90 graus; a mão continua vindo de baixo da tela.
+    vec3 hX = wide ? rt : up;
+    vec3 hY = wide ? up : -rt;
+    vec3 hRo = vec3(dot(ro - mid, hX), dot(ro - mid, hY), -dot(ro - mid, fw)) / Rb + vec3(0.0, handOff, 0.0);
+    vec3 hRd = normalize(vec3(dot(rd, hX), dot(rd, hY), -dot(rd, fw)));
+    float tBel = 1e9;
+    bool hitB = belicoHit(roO, rdO, vec3(0.0), Rb, hp);
+    if (hitB) tBel = dot(hp - roO, rdO);
+    if (hitB) {
       vec3 st = belicoShade(hp, rdO, Rb, 0.15 + (1.0 - cool) * 0.9, spinB);
+      // A mão faz sombra e ocupa o céu de baixo do planeta.
+      if (handK > 0.01) {
+        vec3 hw = hp;
+        hw.xz = hw.xz * spinB;
+        vec3 hq = vec3(dot(hw, hX), dot(hw, hY), -dot(hw, fw)) / Rb + vec3(0.0, handOff, 0.0);
+        float hd = handSdf(hq);
+        st *= mix(1.0, mix(0.3, 1.0, smoothstep(0.0, 0.4, hd)), handK);
+        st += vec3(1.0, 0.6, 0.25) * exp(-max(hd, 0.0) * 9.0) * 0.12 * handK;
+      }
       // Ainda quente: crosta escura com lava nas mesmas fendas que depois viram ouro.
       vec3 n0b = normalize(hp);
       vec4 det = belicoDetail(n0b);
@@ -1881,6 +1981,82 @@ vec3 sceneCollision(vec2 uv, float k) {
       st += heatColor(0.8) * pow(1.0 - ndv, 3.0) * (1.0 - cool) * 0.8;
       col = mix(col, st, form);
     }
+#if HAND_STEPS > 0
+    if (handK > 0.01) {
+      // Esfera que envolve a mão inteira: só marcha quem passa por ela.
+      vec3 bc = vec3(0.6, -2.1, 0.3);
+      vec3 oc = hRo - bc;
+      float bb = dot(oc, hRd);
+      float hh = bb * bb - dot(oc, oc) + 3.6 * 3.6;
+      if (hh > 0.0) {
+        float th0 = max(-bb - sqrt(hh), 0.0);
+        float th1 = min(-bb + sqrt(hh), tBel / Rb);
+        float th = th0;
+        bool hitH = false;
+        for (int i = 0; i < HAND_STEPS; i++) {
+          if (th > th1) break;
+          float dh = handSdf(hRo + hRd * th);
+          if (dh < 0.0015 * th + 0.002) { hitH = true; break; }
+          th += dh * 0.9;
+        }
+        if (hitH) {
+          vec3 hp2 = hRo + hRd * th;
+          vec2 e = vec2(0.004, -0.004);
+          vec3 hn = normalize(e.xyy * handSdf(hp2 + e.xyy) + e.yyx * handSdf(hp2 + e.yyx) +
+                              e.yxy * handSdf(hp2 + e.yxy) + e.xxx * handSdf(hp2 + e.xxx));
+          // Luz de estúdio do mesmo lado do planeta, em coordenadas da mão.
+          vec3 keyW = normalize(vec3(0.62, 0.62, -0.48));
+          vec3 hk = normalize(vec3(dot(keyW, hX), dot(keyW, hY), -dot(keyW, fw)));
+          vec3 hv = -hRd;
+          float ao = 0.0;
+          float sc = 1.0;
+          for (int a = 1; a <= 3; a++) {
+            float hg = 0.06 * float(a);
+            ao += (hg - handSdf(hp2 + hn * hg)) * sc;
+            sc *= 0.6;
+          }
+          ao = clamp(1.0 - ao * 3.0, 0.0, 1.0);
+          // O planeta faz sombra na palma e nos dedos de dentro.
+          vec3 hpc = hp2 - vec3(0.0, handOff, 0.0);
+          float occP = smoothstep(1.02, 1.5, length(hpc + hk * max(-dot(hpc, hk), 0.0)));
+          float sh = mix(0.35, 1.0, dot(hpc, hk) > 0.0 ? 1.0 : occP);
+          vec3 mq = hp2 * 2.2;
+          float vein = smoothstep(0.03, 0.0, abs(fbm3(mq + vec3(fbm3(mq * 0.7), 0.0, 0.0)) - 0.5));
+          vec3 stone = vec3(0.95, 0.94, 0.92) * (0.94 + 0.06 * noise3(mq * 3.0)) * (1.0 - vein * 0.18);
+          float dif = max(dot(hn, hk), 0.0);
+          float wrap = dot(hn, hk) * 0.5 + 0.5;
+          vec3 hc = stone * (dif * sh + wrap * 0.35 + 0.05) * mix(0.35, 1.0, ao);
+          hc += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-hk, hn), hv), 0.0), 24.0) * 0.18 * sh;
+          // Brasa vindo de baixo: luz quente nas faces viradas para o chão.
+          hc += vec3(1.0, 0.42, 0.12) * max(-hn.y, 0.0) * 0.35 * (0.7 + 0.3 * sin(uTime * 1.3));
+          // Kintsugi: juntas e algumas rachaduras em ouro.
+          float seam = smoothstep(0.016, 0.004, handJoints(hpc));
+          float crk = smoothstep(0.012, 0.0, abs(fbm3(mq * 1.3 + 7.0) - 0.5)) * smoothstep(0.35, 0.6, noise3(mq * 0.8));
+          float goldA = max(seam, crk * 0.9);
+          vec3 gr = reflect(hRd, hn);
+          vec3 goldC = vec3(0.85, 0.6, 0.22) * (0.25 + dif * 0.7 + smoothstep(0.2, 0.9, gr.y) * 0.8) + vec3(1.0, 0.85, 0.55) * pow(max(dot(gr, hk), 0.0), 40.0) * 2.0;
+          hc = mix(hc, goldC, goldA);
+          hc += vec3(1.0, 0.97, 0.92) * pow(1.0 - max(dot(hn, hv), 0.0), 3.0) * 0.2;
+          col = mix(col, hc, handK * studio);
+          gCoc = max(gCoc, 0.0);
+        }
+      }
+      // Brasas subindo de baixo, entre os dedos.
+      for (int i = 0; i < 8; i++) {
+        float fi = float(i);
+        float ph = fract(uTime * (0.05 + 0.04 * hash2(vec2(fi, 5.0))) + hash2(vec2(fi, 9.0)));
+        vec2 ep = vec2((hash2(vec2(fi, 13.0)) - 0.5) * 1.1, -0.95 + ph * 1.1);
+        vec3 ew = mid + (hX * ep.x * 2.2 + hY * (ep.y * 2.2 - 0.6)) * Rb;
+        vec3 ev = ew - ro;
+        float ez = dot(ev, fw);
+        if (ez < 0.5) continue;
+        vec2 es = vec2(dot(ev, rt), dot(ev, up)) / ez * focal;
+        float de = length(uv - es);
+        float a = exp(-de * de / 0.00002) * sin(ph * 3.14159);
+        col += heatColor(0.8) * a * 1.4 * handK * studio;
+      }
+    }
+#endif
     float gS = length(cross(mid - ro, rd)) - Rb;
     col += vec3(1.0, 0.6, 0.25) * exp(-max(gS, 0.0) * 3.0) * 0.3 * form * (1.0 - studio * 0.85);
     // Atmosfera fina, branca e dourada, mais forte no lado do sol.
@@ -2533,7 +2709,8 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     if (frozen) {
       progress = progressTarget
     } else {
-      progress += (progressTarget - progress) * 0.1
+      // A rolagem já chega suavizada pelo Lenis; aqui só tira o tremido que sobra.
+      progress += (progressTarget - progress) * 0.22
       pointer.x += (pointer.tx - pointer.x) * 0.05
       pointer.y += (pointer.ty - pointer.y) * 0.05
     }

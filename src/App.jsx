@@ -6,6 +6,8 @@ import {
   useScroll,
   useTransform,
 } from 'framer-motion'
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
 import JourneyCanvas from './components/JourneyCanvas.jsx'
 import PerfOverlay from './components/PerfOverlay.jsx'
 import { SCENE_BOUNDS } from './lib/scenes.js'
@@ -512,6 +514,20 @@ export default function App() {
     [mode, prefersReducedMotion, isCompactViewport],
   )
   const canvasRef = useRef(null)
+
+  // Rolagem suave (Lenis) na roda do mouse e no trackpad. No toque fica a rolagem nativa do
+  // celular, que já tem inércia própria. Quem pede menos movimento fica sem nada disso.
+  useEffect(() => {
+    if (!profile.motionEnabled) return undefined
+    const lenis = new Lenis({
+      lerp: 0.085,
+      smoothWheel: true,
+      syncTouch: false,
+      autoRaf: true,
+      anchors: { offset: -88 },
+    })
+    return () => lenis.destroy()
+  }, [profile.motionEnabled])
 
   useEffect(() => {
     document.documentElement.dataset.performanceMode = profile.key
