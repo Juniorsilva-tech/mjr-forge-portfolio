@@ -761,6 +761,23 @@ vec3 impactSurface(vec3 col, vec3 hit, vec3 n, vec3 cp, float impact, float seed
   return col;
 }
 
+// Duas fendas grandes, como na foto: uma faixa longa na diagonal perto do equador e outra
+// mais baixa, curva. Bordas sinuosas por ruído; o fundo é fundo, com as paredes à vista.
+float belicoCanyon(vec3 n) {
+  vec3 q = n * BQ;
+  float wob = (noise3(q * 2.2) - 0.5) * 0.12 + (noise3(q * 7.0) - 0.5) * 0.035;
+  vec3 a1 = normalize(vec3(0.42, 0.86, 0.28));
+  vec3 a2 = normalize(vec3(-0.25, 0.95, -0.2));
+  float d1 = abs(dot(n, a1) + wob);
+  float d2 = abs(dot(n, a2) + 0.3 + wob * 1.3);
+  float w1 = 0.095 + 0.04 * noise3(q * 1.7 + 2.0);
+  float w2 = 0.075 + 0.035 * noise3(q * 1.9 - 4.0);
+  // Cada fenda se fecha em alguns trechos, para não parecer um corte de régua.
+  float m1 = smoothstep(0.3, 0.45, noise3(q * 0.8 + 11.0));
+  float m2 = smoothstep(0.35, 0.5, noise3(q * 0.8 - 7.0));
+  return max(smoothstep(w1, w1 * 0.35, d1) * m1, smoothstep(w2, w2 * 0.35, d2) * m2);
+}
+
 // Mundo bélico com geometria de verdade (campo de altura em volta de uma esfera):
 // placas de crosta com espessura, fendas fundas e ouro em fragmentos lá dentro.
 float belicoCut(vec3 n) {
@@ -768,7 +785,9 @@ float belicoCut(vec3 n) {
   // Poucas fendas grandes e fundas (onde fica o ouro).
   float big = abs(fbm3(q * 0.7) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.01 * noise3(q * 13.0);
-  float deep = smoothstep(w, w * 0.3, big);
+  float deep = smoothstep(w, w * 0.3, big) * 0.75;
+  float canyon = belicoCanyon(n);
+  deep = max(deep, canyon * 1.25);
   // Fragmentos de ouro com geometria no fundo das fendas: células domadas que sobem do fundo.
   float nug = crack3(q * 5.0 + 2.0);
   deep -= deep * smoothstep(0.0, 0.35, nug) * 0.32;
@@ -777,8 +796,9 @@ float belicoCut(vec3 n) {
   float groove = smoothstep(0.032, 0.0, pc.x);
   float plate = pc.y * 0.05 * smoothstep(0.0, 0.04, pc.x);
   // Lascas: buracos rasos e bordas quebradas, mais fortes perto dos sulcos.
-  float pit = smoothstep(0.7, 0.95, noise3(q * 11.0)) * 0.015;
-  float chips = (abs(noise3(q * 5.0) - 0.5) * 0.022 + noise3(q * 19.0) * 0.004) * (1.0 + groove * 3.0);
+  float pit = smoothstep(0.78, 0.97, noise3(q * 11.0)) * 0.006;
+  float rim = smoothstep(0.0, 0.5, canyon) * (1.0 - smoothstep(0.6, 1.0, canyon));
+  float chips = (abs(noise3(q * 5.0) - 0.5) * 0.022 + noise3(q * 19.0) * 0.006) * (1.0 + groove * 3.0 + rim * 5.0);
   return max(deep, groove * 0.36 + plate) + chips + pit;
 }
 
@@ -786,7 +806,7 @@ float belicoDeep(vec3 n) {
   vec3 q = n * BQ;
   float big = abs(fbm3(q * 0.7) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.01 * noise3(q * 13.0);
-  return smoothstep(w, w * 0.3, big);
+  return max(smoothstep(w, w * 0.3, big) * 0.75, belicoCanyon(n));
 }
 
 // O relevo do bélico e do chão é pré-calculado uma vez numa textura (16 bits em dois canais);
@@ -910,7 +930,7 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   // Fios de ouro finos na superfície, como nas rachaduras pequenas da foto.
   float hair = smoothstep(0.011, 0.0, det.z) * smoothstep(0.12, 0.45, noise3(q * 2.0 + 9.0));
   stoneCol = mix(stoneCol, gold * (0.5 + dif * 0.9) + gspec * 0.6, hair * 0.85);
-  float fineDark = smoothstep(0.012, 0.0, det.w) * smoothstep(0.35, 0.7, noise3(q * 3.0 - 2.0));
+  float fineDark = smoothstep(0.006, 0.0, det.w) * smoothstep(0.25, 0.55, noise3(q * 3.0 - 2.0));
   stoneCol *= 1.0 - fineDark * 0.45;
   vec3 col = mix(stoneCol, goldCol, goldness) * mix(0.25, 1.0, ao);
   // O ouro lá dentro ilumina as paredes da fenda.
