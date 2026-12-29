@@ -42,8 +42,8 @@ uniform float uWarp;
 #define SPARKS ${Math.round(particles * 0.4)}
 #define SHADOW_STEPS ${shadowSteps}
 #define EARTH_RELIEF ${relief}
-#define CLOUD_LAYERS ${relief ? (shadowSteps >= 12 ? 4 : 3) : 2}
-#define FOG_STEPS ${relief ? (shadowSteps >= 12 ? 8 : 5) : 0}
+#define CLOUD_LAYERS ${relief ? (shadowSteps >= 16 ? 6 : shadowSteps >= 12 ? 4 : 3) : 2}
+#define FOG_STEPS ${relief ? (shadowSteps >= 16 ? 12 : shadowSteps >= 12 ? 8 : 5) : 0}
 #define TERRAIN_STEPS ${terrainSteps}
 #define CITY_STEPS ${terrainSteps}
 #define B0 ${SCENE_BOUNDS[0].toFixed(3)}
@@ -1140,12 +1140,12 @@ float boxHit(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax, out vec3 n) {
   return tExit > max(tEnter, 0.0) ? tEnter : 1e5;
 }
 
-vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, out float hitT) {
+vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, float camH, out float hitT) {
   vec3 fz = normalize(toward - up * dot(toward, up));
   vec3 fx = cross(up, fz);
   vec3 rd = vec3(dot(rdW, fx), dot(rdW, up), dot(rdW, fz));
   vec3 ld = normalize(vec3(dot(lightDir, fx), dot(lightDir, up), dot(lightDir, fz)));
-  vec3 ro = vec3(0.5, 0.32, 0.2);
+  vec3 ro = vec3(0.5, camH, 0.2);
   hitT = -1.0;
   vec2 cell = floor(ro.xz);
   vec2 sgn = vec2(rd.x >= 0.0 ? 1.0 : -1.0, rd.z >= 0.0 ? 1.0 : -1.0);
@@ -1193,7 +1193,7 @@ vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, out fl
     }
     float tNext = min(tMax.x, tMax.y);
     // Já passou por cima de tudo subindo: céu.
-    if (ro.y + rd.y * tNext > 14.0 && rd.y > 0.0) break;
+    if (ro.y + rd.y * tNext > 14.0 && rd.y >= 0.0) break;
     if (tNext > 70.0) break;
     if (tMax.x < tMax.y) { tMax.x += inv.x; cell.x += sgn.x; } else { tMax.y += inv.y; cell.y += sgn.y; }
   }
@@ -1362,14 +1362,23 @@ vec3 sceneCollision(vec2 uv, float k) {
   vec3 cam0 = n0 * R * 1.012;
   float close = smoothstep(0.68, 0.82, k);
   vec3 cam1 = mid - side * (16.0 + 2.0 * contactT * (1.0 - mergeT) - 5.5 * close) + vec3(0.0, 1.2 - close * 0.8, 0.0);
-  float e = pull * pull * (3.0 - 2.0 * pull);
-  vec3 ro = mix(cam0, cam1, e) + vec3(uPointer * 0.2, 0.0) * e;
+  // Câmera em três tempos: na rua olhando a outra Terra; sobe por cima da cidade e sai da
+  // primeira Terra (o horizonte dela embaixo, a outra Terra à frente, cada vez maior);
+  // depois abre de lado para mostrar as duas se chocando.
+  float rise = smoothstep(0.1, 0.25, k);
+  rise = rise * rise * (3.0 - 2.0 * rise);
+  float swing = smoothstep(0.24, 0.35, k);
+  swing = swing * swing * (3.0 - 2.0 * swing);
+  float e = swing;
+  vec3 camMid = cA + normalize(n0 * 0.45 - side * 0.8 - dirAB * 0.25) * R * 1.3;
+  vec3 ro = mix(mix(cam0, camMid, rise), cam1, swing) + vec3(uPointer * 0.2, 0.0) * max(e, rise * 0.5);
   vec3 towardB = normalize(cB - cam0);
   vec3 hz = normalize(towardB - n0 * dot(towardB, n0));
   vec3 look0 = cam0 + normalize(hz * 0.88 + n0 * 0.47) * 10.0;
-  vec3 tgt = mix(look0, mid, e);
+  // Olhando a outra Terra com a borda da nossa embaixo do quadro.
+  vec3 tgt = mix(mix(look0, mix(cB, cA, 0.3), rise), mid, swing);
   vec3 fw = normalize(tgt - ro);
-  vec3 upRef = normalize(mix(n0, vec3(0.0, 1.0, 0.0), e));
+  vec3 upRef = normalize(mix(mix(n0, normalize(camMid - cA), rise), vec3(0.0, 1.0, 0.0), swing));
   vec3 rt = normalize(cross(upRef, fw));
   vec3 up = cross(fw, rt);
   float focal = mix(1.25, 1.7, e);
@@ -1396,13 +1405,13 @@ vec3 sceneCollision(vec2 uv, float k) {
   vec3 lig = normalize(vec3(0.42, 0.45, -0.79));
   // Do chão, o Sol bate de lado na outra Terra: metade acesa com relevo e sombra,
   // terminador nítido e luzes de cidade no lado da noite.
-  vec3 ligG = normalize(cross(n0, towardB) * 0.75 - towardB * 0.75 + n0 * 0.2);
+  vec3 ligG = normalize(cross(n0, towardB) * 0.7 - towardB * 0.6 + n0 * 0.55);
   lig = normalize(mix(ligG, lig, smoothstep(0.0, 0.6, e)));
   vec2 dv = uv - pc;
   float dc = length(dv);
 
   vec3 col = starField(rd);
-  float skyAmt = 1.0 - smoothstep(0.0, 0.12, e);
+  float skyAmt = 1.0 - smoothstep(0.3, 0.6, rise);
   float elevS = dot(rd, n0);
   col = mix(col, mix(vec3(0.13, 0.26, 0.52), vec3(0.02, 0.035, 0.085), smoothstep(-0.02, 0.5, elevS)) + col * 0.6, skyAmt);
 
@@ -1495,7 +1504,7 @@ vec3 sceneCollision(vec2 uv, float k) {
   if (skyAmt > 0.01) {
     float tC;
     vec3 sky = mix(vec3(0.12, 0.22, 0.45), vec3(0.02, 0.03, 0.08), smoothstep(0.0, 0.6, elevS));
-    vec3 city = cityView(rd, n0, towardB, normalize(cB - cam0), sky, tC);
+    vec3 city = cityView(rd, n0, towardB, normalize(cB - cam0), sky, 0.32 + 9.0 * smoothstep(0.0, 0.6, rise), tC);
     if (tC > 0.0) {
       // O céu avermelha com a outra Terra rachando lá em cima.
       city += vec3(0.25, 0.06, 0.02) * spread * 0.25;
@@ -1815,6 +1824,7 @@ void main() {
 }
 
 const TIERS = {
+  ultra: { bhSteps: 120, cubeSteps: 64, particles: 56, synSteps: 36, belicoSteps: 72, shadowSteps: 16, relief: 1, terrainSteps: 80, terrainShadow: 12, scale: 0.7, maxScale: 1.0, fps: 60 },
   high: { bhSteps: 90, cubeSteps: 48, particles: 48, synSteps: 28, belicoSteps: 56, shadowSteps: 12, relief: 1, terrainSteps: 64, terrainShadow: 10, scale: 0.5, maxScale: 1.0, fps: 60 },
   medium: { bhSteps: 60, cubeSteps: 40, particles: 28, synSteps: 18, belicoSteps: 32, shadowSteps: 8, relief: 1, terrainSteps: 28, terrainShadow: 6, scale: 0.42, fps: 30 },
   low: { bhSteps: 44, cubeSteps: 30, particles: 20, synSteps: 14, belicoSteps: 40, shadowSteps: 0, relief: 0, terrainSteps: 24, terrainShadow: 4, scale: 0.34, fps: 0 },
@@ -2043,7 +2053,7 @@ export function createRenderer(gl, tier = 'medium') {
   const belicoT = makeTarget(true)
   const terrainT = makeTarget()
   const detailT = makeTarget(true)
-  const bakeSize = tier === 'high' ? 1024 : 512
+  const bakeSize = tier === 'ultra' ? 2048 : tier === 'high' ? 1024 : 512
   let baked = false
   function bake() {
     if (baked) return
@@ -2074,7 +2084,7 @@ export function createRenderer(gl, tier = 'medium') {
   const bloomA = post ? makeTarget() : null
   const bloomB = post ? makeTarget() : null
   const fxAmount = tier === 'low' ? 0.6 : 1
-  const bloomAmount = tier === 'high' ? 0.9 : tier === 'medium' ? 0.8 : 0.6
+  const bloomAmount = tier === 'high' || tier === 'ultra' ? 0.9 : tier === 'medium' ? 0.8 : 0.6
   let width = 1
   let height = 1
 
@@ -2242,9 +2252,23 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
   })
   if (!gl) throw new Error('webgl')
 
+  // Placa de vídeo dedicada e forte no computador: nível ultra (mais passos, mais camadas
+  // de nuvem e névoa, relevo pré-calculado em resolução dobrada).
+  if (tier === 'high') {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info')
+    const gpu = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))
+    if (/RTX|GTX 1[06-9]|GTX 16|Radeon RX ?[5-9]\d{3}|RX ?[67]\d{3}|Radeon Pro|Arc A|Apple M\d (Pro|Max|Ultra)/i.test(gpu)) tier = 'ultra'
+  }
+  // Celular e tablet: a resolução conta em pixels físicos (até 2x), não em pixels da página,
+  // senão a imagem fica borrada nas telas de alta densidade.
+  const touch = typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth < 768)
+  const pixelBase = touch ? Math.min(window.devicePixelRatio || 1, 2) : 1
+
   const renderer = createRenderer(gl, tier)
   const config = renderer.config
-  let scale = config.scale
+  // No celular parte de ~0,64 do pixel da página (em pixels físicos) e pode subir até ~0,9.
+  if (touch) config.maxScale = Math.max(config.maxScale ?? config.scale, 0.45)
+  let scale = touch ? Math.min(config.scale, 0.32) : config.scale
   let raf = 0
   let running = false
   let lastFrame = 0
@@ -2259,7 +2283,7 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
   // No fechamento a cena é quase parada: vale mais resolução para o mundo bélico ficar nítido.
   let boost = 1
   function resize() {
-    const s = Math.min(1, scale * boost)
+    const s = Math.min(pixelBase, scale * boost * pixelBase)
     const width = Math.max(1, Math.round(window.innerWidth * s))
     const height = Math.max(1, Math.round(window.innerHeight * s))
     if (canvas.width !== width || canvas.height !== height) {
@@ -2314,7 +2338,7 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
   // Ajuste de resolução pela mediana de 30 quadros (um pico isolado não conta).
   // Abaixo de ~40 FPS reduz 15%; com folga por um tempo, sobe de volta.
   // No computador nunca congela: no pior caso fica na resolução mínima, animando.
-  const minScale = tier === 'high' ? 0.3 : 0.25
+  const minScale = tier === 'high' || tier === 'ultra' ? 0.3 : 0.25
   let calm = 0
   // Teto por cena: se uma resolução já pesou demais numa cena, não volta a subir até ela
   // (evita a imagem ficar trocando de nitidez, o que faz o detalhe sumir e voltar).
@@ -2329,13 +2353,13 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
     const sceneNow = renderer.info().scene
     const top = Math.min(config.maxScale ?? config.scale, ceilings[sceneNow] ?? Infinity)
     // No computador forte a régua é mais apertada: abaixo de ~48 FPS já reduz a resolução.
-    if (typical > budget * (tier === 'high' ? 1.3 : 1.5)) {
+    if (typical > budget * (tier === 'high' || tier === 'ultra' ? 1.3 : 1.5)) {
       calm = 0
       if (scale > minScale + 0.001) {
         ceilings[sceneNow] = Math.max(minScale, scale * 0.97)
         scale = Math.max(minScale, scale * 0.85)
         resize()
-      } else if (tier !== 'high' && typical > budget * 2.5) {
+      } else if (tier !== 'high' && tier !== 'ultra' && typical > budget * 2.5) {
         stop()
         frozen = true
         draw(performance.now())
