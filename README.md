@@ -1,123 +1,62 @@
-# MJR Forge
+# Junior Silva
 
-**Portfólio Front-end React para apresentar projetos, stack e identidade profissional.**
+**Uma experiência imersiva em WebGL: um cubo de quatro dimensões, um buraco de minhoca, o horizonte de eventos de um buraco negro e dois mundos colidindo.**
 
-O MJR Forge é meu portfólio principal como desenvolvedor Front-end React. Ele foi criado para reunir meus projetos, mostrar minha evolução técnica e apresentar interfaces com foco em responsividade, motion design, performance visual e clareza de produto.
-
-> Objetivo: servir como vitrine para candidaturas de **Front-end React Júnior** e **Estágio em Desenvolvimento/Tecnologia**.
-
-![MJR Forge Hero](public/Screenshot/hero%20forge%20.png)
-
----
-
-## Links
+Site pessoal de Junior Silva, desenvolvedor Front-end React. A rolagem conduz uma viagem em cinco cenas, renderizadas por um único shader em WebGL puro, sem biblioteca 3D.
 
 - **Deploy:** https://mjr-forge-portfolio.vercel.app
-- **Repositório:** https://github.com/Juniorsilva-tech/mjr-forge-portfolio
-- **GitHub pessoal:** https://github.com/Juniorsilva-tech
+- **GitHub:** https://github.com/Juniorsilva-tech
 
----
+## As cenas
+
+| Progresso | Cena | Técnica |
+| --- | --- | --- |
+| 0 a 15% | Tesserato | Projeção 4D para 3D para 2D de um hipercubo, com pulsos de energia correndo pelas arestas |
+| 15 a 30% | Dentro do cubo | Ray marching de molduras de cubo repetidas no espaço, com brilho volumétrico |
+| 30 a 45% | Buraco de minhoca | Túnel em coordenadas polares com ruído em espiral |
+| 45 a 62% | Horizonte de eventos | Geodésicas que dobram a luz, disco de acreção volumétrico com rotação diferencial, Doppler relativístico, anel de fótons e partículas caindo |
+| 62 a 95% | Colisão | Vista do chão de uma Terra com a outra crescendo no céu; a câmera sai para o espaço, a segunda Terra avança de uma vez, a crosta se parte em placas (Voronoi) com magma, tremor, onda de choque que entorta a imagem, clarão curto e escuro; as duas viram um anel incandescente com braço de detritos (como nas simulações de impacto gigante) e dele se condensa o mundo bélico: campo de altura em ray marching, placas com espessura, fendas fundas com ouro em fragmentos, oclusão de ambiente e luz de estúdio com contraluz |
+| 95 a 100% | Fechamento | "Nada sobrevive." e "Apenas o que eu construo." em letras de pedra com ouro (textura gerada pelo mesmo shader e relevo com filtro SVG de luz) |
+
+Quando há texto na tela, a cena se afasta, sai de trás das letras e a área do texto escurece.
+
+As travessias misturam as duas cenas e acendem um clarão perto da fronteira.
+
+## Desempenho
+
+- O conteúdo aparece primeiro, com um pôster leve da cena de abertura. O WebGL só carrega quando o navegador fica livre.
+- Resolução interna, passos do ray marching e FPS mudam por aparelho (`src/lib/performance.js`).
+- Se o aparelho não aguenta, a resolução cai sozinha; no limite, a viagem vira quadros parados que mudam com a rolagem.
+- `prefers-reduced-motion` e economia de dados usam os quadros parados.
+
+Parâmetros de teste na URL:
+
+- `?perf=1` mostra FCP, LCP, tempo bloqueado, FPS e peso transferido.
+- `?fx=low|medium|high` força um nível de efeitos.
 
 ## Stack
 
-- React
-- Vite
-- Tailwind CSS
-- Framer Motion
-- GSAP
-- Lenis
-- JavaScript
-- Vercel
+React, Vite, Tailwind CSS, Framer Motion e WebGL (GLSL ES 1.0).
 
----
-
-## O que o projeto demonstra
-
-- Criação de portfólio profissional com React
-- Layout responsivo para desktop e mobile
-- Seções para apresentação, projetos, stack e contato
-- Motion design aplicado com moderação
-- Organização visual para destacar projetos reais
-- Cuidado com contraste, espaçamento, hierarquia e leitura
-- Performance adaptativa para reduzir efeitos em dispositivos mais fracos
-
----
-
-## Projetos apresentados
-
-### RetailFlow Dashboard
-
-Dashboard SaaS demo para gestão comercial, clientes, pedidos, pagamentos e relatórios. O foco é demonstrar CRUD, filtros, tabelas, métricas e visualização de dados em React.
-
-![RetailFlow Dashboard](public/Screenshot/retailflow-dashboard-01.png)
-![RetailFlow Clientes](public/Screenshot/retailflow-Clientes.png)
-
-### BarberFlow
-
-Sistema web para barbearias com landing page comercial e dashboard administrativo. O foco é demonstrar Next.js, TypeScript, componentes, formulários e estrutura próxima de produto real.
-
-### Princessmel Boutique
-
-Landing page editorial para loja de moda cristã, com foco em apresentação visual, responsividade e conversão via WhatsApp.
-
-### Jarvis AI Assist
-
-Projeto experimental de automação e IA aplicada ao fluxo de desenvolvimento, usado como laboratório para produtividade, documentação e validação de interfaces.
-
----
-
-## Performance visual
-
-O projeto inclui um sistema de performance com perfis:
-
-- `Auto`
-- `Low`
-- `Medium`
-- `High`
-
-Esse sistema controla camadas visuais, motion e efeitos para preservar a experiência em diferentes dispositivos.
-
-Também considera:
-
-- `prefers-reduced-motion`
-- redução de efeitos em mobile
-- controle de FPS sem `setState` por frame
-- interface mais leve em dispositivos fracos
-
----
-
-## Estrutura do projeto
+## Estrutura
 
 ```txt
-mjr-forge-portfolio/
-  public/
-    Screenshot/       imagens reais dos projetos
-    retailflow/       assets do RetailFlow
-  src/
-    components/       componentes visuais e seções
-    components/cinematic/
-    lib/              performance e hooks de experiência
-    App.jsx
-    index.css
-    premium-polish.css
-    scene-transitions.css
+src/
+  App.jsx                    textos, HUD, contato
+  components/JourneyCanvas   canvas fixo e carregamento do WebGL
+  lib/journey.js             shader das cinco cenas
+  lib/scenes.js              fronteiras das cenas
+  lib/performance.js         níveis por aparelho
+public/
+  poster-*.webp              quadro inicial para aparecer na hora
+  og-image.jpg               imagem de compartilhamento
 ```
 
----
-
-## Como rodar localmente
+## Como rodar
 
 ```bash
-git clone https://github.com/Juniorsilva-tech/mjr-forge-portfolio.git
-cd mjr-forge-portfolio
 npm install
 npm run dev
-```
-
-Acesse:
-
-```txt
-http://localhost:5173
 ```
 
 Build de produção:
@@ -126,34 +65,3 @@ Build de produção:
 npm run build
 npm run preview
 ```
-
----
-
-## Status atual
-
-- Portfólio publicado na Vercel
-- Projetos principais apresentados
-- Screenshots reais incluídos
-- Responsividade e motion aplicados
-- Sistema de performance visual implementado
-
----
-
-## Roadmap
-
-- Adicionar estudos de caso mais objetivos para cada projeto
-- Incluir métricas de Lighthouse/performance
-- Adicionar seção de currículo e contato mais direta
-- Melhorar acessibilidade dos efeitos visuais
-- Atualizar projetos conforme novas features forem entregues
-
----
-
-## Autor
-
-**Maurício da Conceição Silva Júnior**  
-Front-end React Júnior | Estudante de ADS
-
-- GitHub: https://github.com/Juniorsilva-tech
-- Portfólio: https://mjr-forge-portfolio.vercel.app
-- Email: mauriciojr07052006@gmail.com

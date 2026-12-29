@@ -50,17 +50,11 @@ export function readPerformanceSignals() {
 export function getInitialAutoMode(signals = readPerformanceSignals()) {
   if (signals.prefersReducedMotion) return 'low'
 
-  if (signals.isMobile) {
-    if (signals.memory >= 6 && signals.cores >= 6 && signals.dpr <= 3) {
-      return 'medium'
-    }
-
-    return 'low'
-  }
-
-  if (signals.memory <= 4 || signals.cores <= 4) return 'low'
-  if (signals.isTablet || signals.dpr > 2.2) return 'medium'
-  if (signals.memory >= 8 && signals.cores >= 8 && signals.width >= 1280) return 'high'
+  const saveData = typeof navigator !== 'undefined' && navigator.connection?.saveData
+  if (saveData) return 'low'
+  if (signals.memory <= 2 || signals.cores <= 2) return 'low'
+  if (signals.isMobile || signals.isTablet) return 'medium'
+  if (signals.cores >= 8 && signals.width >= 1280) return 'high'
 
   return 'medium'
 }

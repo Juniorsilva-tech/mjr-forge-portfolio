@@ -1,966 +1,576 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion, useReducedMotion, useScroll, useTransform } from 'framer-motion'
-import BrandMark from './components/BrandMark.jsx'
-import BlackHoleBackground from './components/BlackHoleBackground.jsx'
-import GravityCursor from './components/GravityCursor.jsx'
-import PerformanceModeToggle, { usePerformanceMode } from './components/PerformanceModeToggle.jsx'
-import ProjectMockup from './components/ProjectMockup.jsx'
-import SpatialSection from './components/SpatialSection.jsx'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  motion,
+  useMotionValueEvent,
+  useReducedMotion,
+  useScroll,
+  useTransform,
+} from 'framer-motion'
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
+import JourneyCanvas from './components/JourneyCanvas.jsx'
+import PerfOverlay from './components/PerfOverlay.jsx'
+import { SCENE_BOUNDS } from './lib/scenes.js'
 import {
   PerformanceProfileContext,
+  clampAutoMode,
+  getInitialAutoMode,
   getPerformanceProfile,
-  usePerformanceProfile,
 } from './lib/performance.js'
-import { useSpatialJourney } from './lib/useSpatialJourney.js'
 
-function PageIntroLoader({ onDone }) {
-  const [progress, setProgress] = useState(0)
-  const [visible, setVisible] = useState(true)
-  const [frame, setFrame] = useState('00:00:00:00')
-
-  useEffect(() => {
-    document.body.style.overflow = 'hidden'
-
-    // Timecode counter
-    let f = 0
-    const tc = setInterval(() => {
-      f++
-      const ff = String(f % 30).padStart(2, '0')
-      const ss = String(Math.floor(f / 30) % 60).padStart(2, '0')
-      const mm = String(Math.floor(f / 1800) % 60).padStart(2, '0')
-      const hh = String(Math.floor(f / 108000)).padStart(2, '0')
-      setFrame(`${hh}:${mm}:${ss}:${ff}`)
-    }, 40)
-
-    // Progress bar
-    const start = performance.now()
-    const duration = 2200
-    const raf = requestAnimationFrame(function tick(now) {
-      const t = Math.min((now - start) / duration, 1)
-      setProgress(t)
-      if (t < 1) requestAnimationFrame(tick)
-    })
-
-    // Exit
-    const exit = setTimeout(() => {
-      setVisible(false)
-      document.body.style.overflow = ''
-      clearInterval(tc)
-      setTimeout(onDone, 520)
-    }, 2600)
-
-    return () => {
-      clearInterval(tc)
-      clearTimeout(exit)
-      cancelAnimationFrame(raf)
-      document.body.style.overflow = ''
-    }
-  }, [onDone])
-
-  return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 300,
-        background: '#010103',
-        display: 'flex', flexDirection: 'column',
-        alignItems: 'center', justifyContent: 'center',
-        opacity: visible ? 1 : 0,
-        transition: 'opacity 500ms cubic-bezier(0.16,1,0.3,1)',
-        pointerEvents: visible ? 'all' : 'none',
-      }}
-    >
-      {/* Top-left brand */}
-      <div style={{ position: 'absolute', top: 28, left: 28, fontFamily: 'Syne, sans-serif', fontSize: 11, fontWeight: 700, letterSpacing: '0.38em', textTransform: 'uppercase', color: 'rgba(244,239,231,0.38)' }}>
-        MJR Forge
-      </div>
-
-      {/* Center content */}
-      <div style={{ textAlign: 'center' }}>
-        <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 11, letterSpacing: '0.42em', textTransform: 'uppercase', color: 'rgba(199,161,90,0.55)', marginBottom: 32 }}>
-          {frame}
-        </div>
-        <div style={{ fontFamily: 'Syne, sans-serif', fontSize: 'clamp(32px, 6vw, 72px)', fontWeight: 800, letterSpacing: '-0.06em', color: '#f4efe7', lineHeight: 1 }}>
-          MAURICIO JUNIOR
-        </div>
-        <div style={{ fontFamily: 'DM Sans, sans-serif', fontSize: 11, letterSpacing: '0.34em', textTransform: 'uppercase', color: 'rgba(244,239,231,0.32)', marginTop: 14 }}>
-          Front-end Developer — UI Premium — React
-        </div>
-      </div>
-
-      {/* Bottom-left label */}
-      <div style={{ position: 'absolute', bottom: 36, left: 28, fontFamily: 'DM Sans, sans-serif', fontSize: 10, letterSpacing: '0.32em', textTransform: 'uppercase', color: 'rgba(199,161,90,0.38)' }}>
-        Initializing
-      </div>
-
-      {/* Progress bar */}
-      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 2, background: 'rgba(255,255,255,0.06)' }}>
-        <div style={{ height: '100%', background: 'linear-gradient(90deg, rgba(199,161,90,0.9), rgba(255,220,140,1))', width: `${progress * 100}%`, transition: 'width 60ms linear', boxShadow: '0 0 18px rgba(199,161,90,0.8)' }} />
-      </div>
-    </div>
-  )
-}
+const EMAIL = 'mauriciojr07052006@gmail.com'
+const WHATSAPP_NUMBER = '5524992625175'
+const WHATSAPP_MESSAGE = 'Olá, Junior! Vi o seu site e quero conversar sobre uma oportunidade de Front-end.'
 
 const BRAND = {
-  name: 'MJR Forge',
-  signature: 'Mauricio Junior',
-  email: 'mauriciojr07052006@gmail.com',
-  whatsapp: 'https://wa.me/5524992625175',
+  name: 'Junior Silva',
+  role: 'Desenvolvedor Front-end React',
+  email: EMAIL,
+  whatsapp: `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`,
   github: 'https://github.com/Juniorsilva-tech',
+  // Preencha quando tiver: o ícone aparece sozinho no contato.
+  linkedin: '',
 }
 
-const nav = [
-  ['Manifesto', '#manifesto'],
-  ['Jornada', '#journey'],
-  ['Projetos', '#work'],
-  ['Contato', '#contato'],
+const params =
+  typeof window === 'undefined' ? new URLSearchParams() : new URLSearchParams(window.location.search)
+const forcedFx = ['low', 'medium', 'high'].includes(params.get('fx')) ? params.get('fx') : null
+const showPerfOverlay = params.has('perf')
+
+const [B0, B1, B2, B3] = SCENE_BOUNDS
+const SCENES = [
+  { id: '00', name: 'Tesserato', start: 0, end: B0 },
+  { id: '01', name: 'Cubo', start: B0, end: B1 },
+  { id: '02', name: 'Minhoca', start: B1, end: B2 },
+  { id: '03', name: 'Horizonte', start: B2, end: B3 },
+  { id: '04', name: 'Colisão', start: B3, end: 1 },
 ]
 
-const principles = ['Silêncio', 'Presença', 'Ritmo', 'Produto', 'Refino']
+// Janela de cada legenda dentro da cena (entra, fica, sai). O shader usa as mesmas
+// janelas para tirar o 3D de trás do texto: mudou aqui, mude em textFocus no journey.js.
+const DEFAULT_WINDOW = [0.06, 0.22, 0.72, 0.9]
 
-const milestones = [
-  ['01', 'Março 2026', 'ADS com foco real em web. Estudo virando prática, deploy e projeto visível.'],
-  ['02', 'MJR Forge', 'Portfólio como laboratório de identidade, UI e direção visual aplicada.'],
-  ['03', 'RetailFlow', 'Dashboard SaaS com CRUD, clientes, pedidos, métricas e visão de produto.'],
-  ['04', 'Princessmel', 'Projeto real para loja cristã com vitrine digital, estética e conversão.'],
-  ['05', 'Jarvis', 'Workflow privado de QA visual e aceleração de interface com IA aplicada.'],
-]
-
-const projects = [
+const CHAPTERS = [
   {
-    slug: 'princessmel',
-    label: 'Real Case',
-    title: 'Princessmel',
-    status: 'Em construção',
-    summary: 'Editorial warm',
-    text: 'Landing page e presença digital para loja de moda cristã, com foco em curadoria, respiração visual e CTA direto via WhatsApp.',
-    note: 'Apresentado como direção visual e base real de produto, ainda em evolução.',
-    tags: ['Landing Page', 'Branding', 'UI Editorial', 'WhatsApp'],
+    scene: 1,
+    kicker: 'Capítulo 01 · Dentro do cubo',
+    title: 'Toda interface começa',
+    accent: 'como uma caixa.',
+    text: 'A graça é o que acontece quando você entra nela.',
   },
   {
-    slug: 'retailflow',
-    label: 'SaaS Demo',
-    title: 'RetailFlow Dashboard',
-    status: 'Projeto navegável',
-    summary: 'Business precise',
-    text: 'Dashboard para pequenos negócios com clientes, pedidos, financeiro e relatórios, desenhado para parecer produto real e pronto para operação.',
-    note: 'Caso mais maduro em termos de interface, fluxo operacional e prova visual de produto.',
-    tags: ['React', 'Dashboard', 'CRUD', 'Vercel'],
-    demo: 'https://retailflow-dashboard.vercel.app',
-    repo: 'https://github.com/Juniorsilva-tech/retailflow-dashboard',
-    screenshots: [
-      '/retailflow/retailflow-dashboard-01.png',
-      '/retailflow/retailflow-dashboard-02.png',
-      '/retailflow/retailflow-dashboard-03.png',
-      '/retailflow/retailflow-dashboard-04.png',
-      '/retailflow/retailflow-dashboard-05.png',
-    ],
+    scene: 2,
+    kicker: 'Capítulo 02 · Buraco de minhoca',
+    title: 'Atalhos existem. Basta',
+    accent: 'dobrar o espaço.',
+    text: 'Este túnel é feito de código: WebGL puro, sem biblioteca 3D, rodando agora no seu navegador.',
   },
   {
-    slug: 'jarvis',
-    label: 'Private System',
-    title: 'Jarvis Workflow',
-    status: 'Em finalização',
-    summary: 'Silent automation',
-    text: 'Sistema privado para organizar, revisar e acelerar criação de interfaces com QA visual, automação e leitura operacional.',
-    note: 'Exibido como sistema autoral em finalização, com foco em processo e automação aplicada.',
-    tags: ['Automation', 'QA Visual', 'AI Workflow', 'React UI'],
+    scene: 3,
+    kicker: 'Capítulo 03 · Horizonte de eventos',
+    title: 'Daqui,',
+    accent: 'nem a luz volta.',
+    text: 'O anel que passa por cima do buraco é a luz de trás dele, dobrada pela gravidade.',
+  },
+  {
+    scene: 4,
+    window: [0.03, 0.1, 0.22, 0.3],
+    kicker: 'Capítulo 04 · Colisão',
+    title: 'Outra Terra',
+    accent: 'no nosso céu.',
+    text: 'Mesmos oceanos, mesmos continentes, crescendo a cada segundo numa rota que nunca deveria existir.',
   },
 ]
 
-const professionalHighlights = [
-  {
-    title: 'Front-end React',
-    text: 'Interfaces modernas com arquitetura clara, legibilidade e manutenção viável.',
-  },
-  {
-    title: 'UI premium',
-    text: 'Direção visual controlada, acabamento editorial e consistência entre layout, ritmo e marca.',
-  },
-  {
-    title: 'Dashboards',
-    text: 'Painéis para operação e leitura de métricas com foco em clareza e uso real.',
-  },
-  {
-    title: 'Landing pages',
-    text: 'Páginas para apresentação, conversão e narrativa visual com CTA objetivo.',
-  },
-  {
-    title: 'Automação',
-    text: 'Fluxos que aceleram build, QA e revisão sem sacrificar estabilidade.',
-  },
-  {
-    title: 'IA aplicada',
-    text: 'Uso pragmático de IA para validação, refinamento e aceleração de entrega.',
-  },
-]
+/* ---------------------------------------------------------------- ícones -- */
 
-const SCENES = {
-  hero: {
-    sceneKey: 'hero',
-    direction: 'left',
-    accent: 'rgba(199, 161, 90, 0.18)',
-    secondary: 'rgba(110, 68, 42, 0.16)',
-    gridLine: 'rgba(199, 161, 90, 0.08)',
-    gridGlow: 'rgba(199, 161, 90, 0.2)',
-    highlightX: '76%',
-    highlightY: '16%',
-    cameraX: '-28px',
-    cameraY: '-12px',
-    cameraScale: '1.006',
-    gradientAngle: '118deg',
-    dissolveAngle: '128deg',
-    background:
-      'linear-gradient(122deg, #050505 0%, #080706 34%, #14100d 63%, #050505 100%)',
-    mesh:
-      'radial-gradient(circle at 74% 16%, rgba(199,161,90,0.18), transparent 30%), radial-gradient(circle at 18% 84%, rgba(155,94,50,0.15), transparent 28%), linear-gradient(180deg, rgba(255,255,255,0.02), transparent 54%)',
-    grid:
-      'linear-gradient(rgba(199,161,90,0.08) 1px, transparent 1px), linear-gradient(90deg, rgba(199,161,90,0.05) 1px, transparent 1px)',
-  },
-  manifesto: {
-    sceneKey: 'manifesto',
-    direction: 'right',
-    accent: 'rgba(214, 174, 118, 0.16)',
-    secondary: 'rgba(244, 239, 231, 0.08)',
-    gridLine: 'rgba(244, 239, 231, 0.05)',
-    gridGlow: 'rgba(214, 174, 118, 0.18)',
-    highlightX: '26%',
-    highlightY: '28%',
-    cameraX: '22px',
-    cameraY: '-6px',
-    cameraScale: '1.003',
-    gradientAngle: '244deg',
-    dissolveAngle: '236deg',
-    background:
-      'linear-gradient(132deg, #050505 0%, #120f0b 28%, #1a140e 56%, #070707 100%)',
-    mesh:
-      'radial-gradient(circle at 28% 24%, rgba(214,174,118,0.18), transparent 28%), radial-gradient(circle at 78% 76%, rgba(244,239,231,0.08), transparent 32%)',
-    grid:
-      'linear-gradient(rgba(244,239,231,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(214,174,118,0.04) 1px, transparent 1px)',
-  },
-  journey: {
-    sceneKey: 'journey',
-    direction: 'center',
-    accent: 'rgba(165, 112, 68, 0.16)',
-    secondary: 'rgba(244, 239, 231, 0.06)',
-    gridLine: 'rgba(185, 139, 93, 0.05)',
-    gridGlow: 'rgba(165, 112, 68, 0.16)',
-    highlightX: '50%',
-    highlightY: '18%',
-    cameraX: '0px',
-    cameraY: '-10px',
-    cameraScale: '1.004',
-    gradientAngle: '180deg',
-    dissolveAngle: '180deg',
-    background:
-      'linear-gradient(145deg, #060606 0%, #0d0a08 25%, #19120d 58%, #070707 100%)',
-    mesh:
-      'radial-gradient(circle at 50% 18%, rgba(165,112,68,0.18), transparent 30%), radial-gradient(circle at 14% 72%, rgba(244,239,231,0.06), transparent 22%), radial-gradient(circle at 86% 72%, rgba(122,84,46,0.12), transparent 26%)',
-    grid:
-      'linear-gradient(rgba(185,139,93,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(185,139,93,0.05) 1px, transparent 1px)',
-  },
-  work: {
-    sceneKey: 'work',
-    direction: 'right',
-    accent: 'rgba(87, 125, 214, 0.14)',
-    secondary: 'rgba(20, 39, 76, 0.14)',
-    gridLine: 'rgba(121, 164, 255, 0.04)',
-    gridGlow: 'rgba(87, 125, 214, 0.14)',
-    highlightX: '72%',
-    highlightY: '18%',
-    cameraX: '18px',
-    cameraY: '-10px',
-    cameraScale: '1.004',
-    gradientAngle: '238deg',
-    dissolveAngle: '230deg',
-    background:
-      'linear-gradient(138deg, #050608 0%, #0a111d 28%, #111b2a 58%, #060709 100%)',
-    mesh:
-      'radial-gradient(circle at 76% 18%, rgba(87,125,214,0.22), transparent 28%), radial-gradient(circle at 20% 80%, rgba(26,53,102,0.18), transparent 30%), linear-gradient(180deg, rgba(255,255,255,0.015), transparent 56%)',
-    grid:
-      'linear-gradient(rgba(121,164,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(121,164,255,0.05) 1px, transparent 1px)',
-  },
-  professional: {
-    sceneKey: 'professional',
-    direction: 'left',
-    accent: 'rgba(199, 161, 90, 0.14)',
-    secondary: 'rgba(244, 239, 231, 0.07)',
-    gridLine: 'rgba(199, 161, 90, 0.04)',
-    gridGlow: 'rgba(199, 161, 90, 0.16)',
-    highlightX: '24%',
-    highlightY: '24%',
-    cameraX: '-18px',
-    cameraY: '-6px',
-    cameraScale: '1.002',
-    gradientAngle: '118deg',
-    dissolveAngle: '122deg',
-    background:
-      'linear-gradient(140deg, #050505 0%, #0a0907 24%, #141210 52%, #050505 100%)',
-    mesh:
-      'radial-gradient(circle at 22% 24%, rgba(199,161,90,0.16), transparent 26%), radial-gradient(circle at 82% 74%, rgba(244,239,231,0.05), transparent 30%)',
-    grid:
-      'linear-gradient(rgba(199,161,90,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(199,161,90,0.03) 1px, transparent 1px)',
-  },
-  process: {
-    sceneKey: 'process',
-    direction: 'center',
-    accent: 'rgba(98, 122, 140, 0.14)',
-    secondary: 'rgba(44, 56, 69, 0.18)',
-    gridLine: 'rgba(98, 122, 140, 0.05)',
-    gridGlow: 'rgba(98, 122, 140, 0.14)',
-    highlightX: '50%',
-    highlightY: '20%',
-    cameraX: '0px',
-    cameraY: '-16px',
-    cameraScale: '1.006',
-    gradientAngle: '180deg',
-    dissolveAngle: '186deg',
-    background:
-      'linear-gradient(142deg, #050505 0%, #090c10 24%, #12171d 56%, #050505 100%)',
-    mesh:
-      'radial-gradient(circle at 50% 18%, rgba(98,122,140,0.16), transparent 28%), radial-gradient(circle at 18% 82%, rgba(55,74,95,0.14), transparent 24%), radial-gradient(circle at 82% 80%, rgba(244,239,231,0.05), transparent 22%)',
-    grid:
-      'linear-gradient(rgba(98,122,140,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(98,122,140,0.04) 1px, transparent 1px)',
-  },
-  contact: {
-    sceneKey: 'contact',
-    direction: 'right',
-    accent: 'rgba(214, 180, 122, 0.2)',
-    secondary: 'rgba(244, 239, 231, 0.08)',
-    gridLine: 'rgba(214, 180, 122, 0.05)',
-    gridGlow: 'rgba(214, 180, 122, 0.18)',
-    highlightX: '66%',
-    highlightY: '18%',
-    cameraX: '18px',
-    cameraY: '-10px',
-    cameraScale: '1.004',
-    gradientAngle: '238deg',
-    dissolveAngle: '238deg',
-    background:
-      'linear-gradient(138deg, #050505 0%, #0d0a08 26%, #17110c 58%, #050505 100%)',
-    mesh:
-      'radial-gradient(circle at 68% 18%, rgba(214,180,122,0.22), transparent 30%), radial-gradient(circle at 28% 82%, rgba(244,239,231,0.06), transparent 26%)',
-    grid:
-      'linear-gradient(rgba(214,180,122,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(214,180,122,0.04) 1px, transparent 1px)',
-  },
-}
-
-const PROJECT_TONES = {
-  princessmel: {
-    '--project-accent': 'rgba(214, 176, 122, 0.18)',
-    '--project-secondary': 'rgba(132, 89, 48, 0.14)',
-    '--project-tint': 'rgba(99, 63, 32, 0.1)',
-    '--project-outline': 'rgba(244, 223, 190, 0.08)',
-  },
-  retailflow: {
-    '--project-accent': 'rgba(93, 140, 255, 0.2)',
-    '--project-secondary': 'rgba(23, 51, 109, 0.18)',
-    '--project-tint': 'rgba(13, 26, 48, 0.14)',
-    '--project-outline': 'rgba(127, 170, 255, 0.1)',
-  },
-  jarvis: {
-    '--project-accent': 'rgba(133, 152, 160, 0.12)',
-    '--project-secondary': 'rgba(40, 51, 58, 0.16)',
-    '--project-tint': 'rgba(11, 14, 17, 0.24)',
-    '--project-outline': 'rgba(166, 178, 185, 0.08)',
-  },
-}
-
-function useCompactViewport() {
-  const [isCompactViewport, setIsCompactViewport] = useState(false)
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined
-
-    const media = window.matchMedia('(max-width: 767px)')
-    const syncViewport = () => setIsCompactViewport(media.matches)
-
-    syncViewport()
-    media.addEventListener('change', syncViewport)
-
-    return () => media.removeEventListener('change', syncViewport)
-  }, [])
-
-  return isCompactViewport
-}
-
-function getSceneVariants(type, intensity = 1) {
-  const yDepth = Math.round(22 * intensity)
-  const yRise = Math.round(28 * intensity)
-  const xShift = Math.round(30 * intensity)
-  const yFinal = Math.round(18 * intensity)
-
-  return {
-    depth: {
-      hidden: { opacity: 0, y: yDepth, scale: 0.985 },
-      visible: { opacity: 1, y: 0, scale: 1 },
-    },
-    rise: {
-      hidden: { opacity: 0, y: yRise },
-      visible: { opacity: 1, y: 0 },
-    },
-    left: {
-      hidden: { opacity: 0, x: xShift, scale: 0.992 },
-      visible: { opacity: 1, x: 0, scale: 1 },
-    },
-    expand: {
-      hidden: { opacity: 0, scale: 0.985 },
-      visible: { opacity: 1, scale: 1 },
-    },
-    final: {
-      hidden: { opacity: 0, y: yFinal, scale: 0.988 },
-      visible: { opacity: 1, y: 0, scale: 1 },
-    },
-  }[type]
-}
-
-function Scene({ type = 'rise', children, className = '', delay = 0 }) {
-  const performance = usePerformanceProfile()
-
-  if (!performance.motionEnabled) {
-    return <div className={className}>{children}</div>
+function Icon({ name, className = 'h-5 w-5' }) {
+  if (name === 'whatsapp') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21c5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2Zm5.8 14.13c-.24.68-1.42 1.3-1.95 1.35-.5.05-.97.23-3.27-.68-2.76-1.09-4.5-3.92-4.64-4.1-.13-.18-1.1-1.47-1.1-2.8 0-1.33.7-1.98.95-2.25.24-.27.53-.34.71-.34l.51.01c.16.01.39-.06.6.46.24.56.8 1.94.87 2.08.07.14.12.3.02.48-.09.18-.14.3-.27.46-.14.16-.29.36-.41.48-.14.14-.28.29-.12.56.16.27.71 1.17 1.53 1.9 1.05.94 1.94 1.23 2.21 1.37.27.14.43.11.59-.07.16-.18.68-.79.86-1.07.18-.27.36-.23.6-.14.25.09 1.57.74 1.84.88.27.14.45.2.52.32.06.11.06.66-.18 1.33Z" />
+      </svg>
+    )
   }
-
-  return (
-    <motion.div
-      variants={getSceneVariants(type, performance.key === 'high' ? 1 : 0.76)}
-      initial="hidden"
-      whileInView="visible"
-      viewport={{ once: true, amount: performance.viewportAmount, margin: '-80px' }}
-      transition={{
-        duration: performance.sceneDuration,
-        delay: delay * performance.sceneDelayFactor,
-        ease: [0.16, 1, 0.3, 1],
-      }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  )
-}
-
-function Icon({ name, className = '' }) {
-  const icons = {
-    arrow: ['M5 12h14', 'M13 5l7 7-7 7'],
-    menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
-    close: ['M6 6l12 12', 'M18 6L6 18'],
+  if (name === 'github') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.93.36.31.68.92.68 1.86v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+      </svg>
+    )
   }
-
+  if (name === 'mail') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="m4 7 8 6 8-6" />
+      </svg>
+    )
+  }
+  if (name === 'linkedin') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM3 9.75h4v11H3v-11Zm6.5 0h3.8v1.5h.06c.53-1 1.83-2.06 3.77-2.06 4.03 0 4.77 2.65 4.77 6.1v5.46h-4v-4.84c0-1.16-.02-2.64-1.61-2.64-1.61 0-1.86 1.26-1.86 2.56v4.92h-4v-11Z" />
+      </svg>
+    )
+  }
   return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {(icons[name] || icons.arrow).map((path, index) => (
-        <path key={index} d={path} />
-      ))}
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 5v14" />
+      <path d="M5 12l7 7 7-7" />
     </svg>
   )
 }
 
-function Button({ href, children, secondary = false }) {
-  const isExternal = href?.startsWith('http')
+function ContactIcons({ className = '' }) {
+  const links = [
+    ['WhatsApp', BRAND.whatsapp, 'whatsapp'],
+    ['E-mail', `mailto:${BRAND.email}`, 'mail'],
+    ['GitHub', BRAND.github, 'github'],
+    ...(BRAND.linkedin ? [['LinkedIn', BRAND.linkedin, 'linkedin']] : []),
+  ]
 
   return (
-    <a
-      href={href}
-      target={isExternal ? '_blank' : undefined}
-      rel={isExternal ? 'noreferrer' : undefined}
-      data-cursor="active"
-      className={`group inline-flex w-full items-center justify-center gap-2 rounded-full px-6 py-4 text-sm font-semibold transition duration-300 sm:w-auto ${
-        secondary
-          ? 'border border-[#f4efe7]/10 bg-[#080807]/55 text-[#f4efe7] hover:border-[#c7a15a]/40 hover:bg-[#c7a15a]/8'
-          : 'bg-[#c7a15a] text-[#080807] shadow-[0_20px_90px_rgba(199,161,90,.18)] hover:bg-[#f4efe7]'
-      }`}
-    >
-      {children}
-      <Icon name="arrow" className="h-4 w-4 transition group-hover:translate-x-1" />
-    </a>
+    <nav aria-label="Contato" className={`flex items-center gap-1.5 ${className}`}>
+      {links.map(([label, href, icon]) => (
+        <a
+          key={label}
+          href={href}
+          target={href.startsWith('http') ? '_blank' : undefined}
+          rel={href.startsWith('http') ? 'noreferrer' : undefined}
+          aria-label={label}
+          title={label}
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-ink/50 text-paper transition hover:border-accent hover:text-accent"
+        >
+          <Icon name={icon} className="h-[18px] w-[18px]" />
+        </a>
+      ))}
+    </nav>
   )
 }
 
+/* ------------------------------------------------------------- hooks ---- */
+
+function useMedia(query) {
+  const [matches, setMatches] = useState(() =>
+    typeof window === 'undefined' ? false : window.matchMedia(query).matches,
+  )
+  useEffect(() => {
+    const media = window.matchMedia(query)
+    const sync = () => setMatches(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [query])
+  return matches
+}
+
+// Aparece entre a e b, fica até c e some até d, entrando e saindo em profundidade.
+function useWindow(progress, [a, b, c, d]) {
+  const opacity = useTransform(progress, v => (v <= a || v >= d ? 0 : v < b ? (v - a) / (b - a) : v <= c ? 1 : (d - v) / (d - c)))
+  const y = useTransform(progress, [a, b, c, d], [60, 0, 0, -60])
+  const rotateX = useTransform(progress, [a, b, c, d], [-28, 0, 0, 14])
+  const z = useTransform(progress, [a, b, c, d], [-240, 0, 0, -160])
+  return { opacity, y, rotateX, z }
+}
+
+/* ------------------------------------------------------------ partes ---- */
+
 function Header() {
-  const [open, setOpen] = useState(false)
-
   return (
-    <header className="fixed left-0 right-0 top-0 z-50 border-b border-[#f4efe7]/10 bg-[#050505]/96 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-5 py-4 lg:px-8">
-        <a href="#top" className="flex min-w-0 items-center gap-3" data-cursor="active">
-          <BrandMark />
-
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-[#f4efe7]">{BRAND.name}</p>
-            <p className="mt-1 truncate text-[10px] uppercase tracking-[0.26em] text-[#a89f91]">
-              {BRAND.signature}
-            </p>
-          </div>
+    <header className="fixed inset-x-0 top-0 z-50">
+      <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-5 py-4 lg:px-10">
+        <a href="#viagem">
+          <span className="block font-display text-2xl italic leading-none text-paper sm:text-[1.7rem]">
+            {BRAND.name}
+          </span>
+          <span className="mt-1 block text-[10px] uppercase tracking-[0.3em] text-muted">Front-end React</span>
         </a>
 
-        <nav className="hidden items-center gap-1 rounded-full border border-[#f4efe7]/10 bg-[#f4efe7]/5 p-1 md:flex">
-          {nav.map(([label, href]) => (
-            <a
-              key={href}
-              href={href}
-              data-cursor="active"
-              className="rounded-full px-4 py-2 text-xs font-semibold text-[#a89f91] transition hover:bg-[#c7a15a]/10 hover:text-[#f4efe7]"
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
-
-        <a
-          href={BRAND.whatsapp}
-          target="_blank"
-          rel="noreferrer"
-          data-cursor="active"
-          className="hidden rounded-full bg-[#c7a15a] px-5 py-2.5 text-xs font-semibold text-[#080807] transition hover:bg-[#f4efe7] md:inline-flex"
-        >
-          Vamos conversar
-        </a>
-
-        <button
-          type="button"
-          onClick={() => setOpen(current => !current)}
-          className="rounded-full border border-[#f4efe7]/10 bg-[#f4efe7]/5 p-2 md:hidden"
-          aria-label="Abrir menu"
-          aria-expanded={open}
-        >
-          <Icon name={open ? 'close' : 'menu'} className="h-5 w-5" />
-        </button>
-      </div>
-
-      {open && (
-        <div className="border-t border-[#f4efe7]/10 bg-[#080807]/98 px-5 py-4 md:hidden">
-          {nav.map(([label, href]) => (
-            <a
-              key={href}
-              href={href}
-              onClick={() => setOpen(false)}
-              className="mb-2 block rounded-2xl bg-[#f4efe7]/5 px-4 py-3 text-sm font-semibold text-[#f4efe7]"
-            >
-              {label}
-            </a>
-          ))}
-
+        <div className="flex items-center gap-3">
           <a
-            href={BRAND.whatsapp}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-4 inline-flex w-full items-center justify-center rounded-2xl bg-[#c7a15a] px-4 py-3 text-sm font-semibold text-[#080807]"
+            href="#contato"
+            className="hidden rounded-full border border-white/15 bg-ink/50 px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.18em] text-paper transition hover:border-accent hover:text-accent sm:inline-flex"
           >
-            Vamos conversar
+            Pular a viagem
           </a>
+          <ContactIcons />
         </div>
-      )}
+      </div>
     </header>
   )
 }
 
-function Hero() {
+function Opening({ progress, motionOn }) {
+  const left = useTransform(progress, [0, B0 * 0.9], ['0vw', '-40vw'])
+  const right = useTransform(progress, [0, B0 * 0.9], ['0vw', '40vw'])
+  const scale = useTransform(progress, [0, B0 * 0.9], [1, 1.5])
+  // Função em vez de faixa: evita a aceleração por ScrollTimeline do Framer Motion,
+  // que deixava o nome "fantasma" por cima dos capítulos em alguns navegadores.
+  const fadeEnd = B0 * 0.9
+  const opacity = useTransform(progress, (v) => {
+    if (v <= B0 * 0.55) return 1 - (v / (B0 * 0.55)) * 0.1
+    if (v >= fadeEnd) return 0
+    return 0.9 * (1 - (v - B0 * 0.55) / (fadeEnd - B0 * 0.55))
+  })
+  const visibility = useTransform(progress, (v) => (v >= fadeEnd ? 'hidden' : 'visible'))
+  const cueOpacity = useTransform(progress, [0, 0.03], [1, 0])
+
   return (
-    <SpatialSection
-      id="top"
-      scene={SCENES.hero}
-      className="relative z-10 min-h-screen overflow-hidden px-5 pb-16 pt-24 sm:pt-28 lg:px-8"
-      shellClassName="forge-scene-focus"
+    <motion.div
+      style={{ opacity, visibility }}
+      className="pointer-events-none absolute inset-0 flex flex-col justify-end px-5 pb-24 lg:px-10 lg:pb-24"
     >
-      <div className="forge-depth-stage relative z-10 mx-auto grid min-h-[calc(100vh-6.5rem)] max-w-[1500px] items-center gap-10 lg:min-h-[calc(100vh-7rem)] lg:grid-cols-[0.95fr_1.05fr] lg:gap-12">
-        <Scene type="depth" className="relative z-10">
-          <div className="relative z-10 max-w-[640px]">
-            <p className="mb-5 text-[11px] font-semibold uppercase tracking-[0.34em] text-[#c7a15a] sm:text-xs sm:tracking-[0.45em]">
-              Front-end React · UI Premium · Produto Digital
-            </p>
+      <p className="text-[11px] uppercase tracking-[0.34em] text-paper2">Uma experiência imersiva</p>
+      <h1 className="mt-4 font-display font-normal leading-[0.84] tracking-[-0.035em] text-paper">
+        <motion.span
+          style={motionOn ? { x: left, scale } : undefined}
+          className="block origin-left text-[clamp(5rem,18vw,18rem)]"
+        >
+          Junior
+        </motion.span>
+        <motion.span
+          style={motionOn ? { x: right, scale } : undefined}
+          className="block origin-right pl-[14vw] text-[clamp(5rem,18vw,18rem)] italic text-accent"
+        >
+          Silva
+        </motion.span>
+        <span className="sr-only">, desenvolvedor Front-end React júnior</span>
+      </h1>
+      <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <p className="max-w-md text-base leading-7 text-paper2 sm:text-lg">
+          Desenvolvedor Front-end React. Role para atravessar um cubo de quatro dimensões, um
+          buraco de minhoca, um buraco negro e ver duas Terras colidirem.
+        </p>
+        <motion.p
+          style={{ opacity: cueOpacity }}
+          className="hidden items-center gap-2 text-xs uppercase tracking-[0.3em] text-muted sm:flex"
+        >
+          <Icon name="down" className="h-4 w-4 animate-bounce motion-reduce:animate-none" />
+          Role
+        </motion.p>
+      </div>
+    </motion.div>
+  )
+}
 
-            <h1 style={{
-              fontFamily: 'Syne, sans-serif',
-              fontWeight: 800,
-              fontSize: 'clamp(2.2rem, 4.2vw, 5.8rem)',
-              lineHeight: 1.0,
-              letterSpacing: '-0.04em',
-              color: '#f4efe7',
-              maxWidth: '16ch',
-              margin: 0,
-              position: 'relative',
-              zIndex: 10,
-            }}>
-              Interfaces que resolvem. Front-end com presença.
-            </h1>
+function ChapterOverlay({ chapter, progress, motionOn }) {
+  const scene = SCENES[chapter.scene]
+  const span = scene.end - scene.start
+  const style = useWindow(
+    progress,
+    (chapter.window ?? DEFAULT_WINDOW).map(f => scene.start + span * f),
+  )
 
-            <p className="mt-6 max-w-2xl text-base leading-8 text-[#d8d0c3] sm:mt-8 sm:text-lg md:text-xl md:leading-9">
-              Creative Front-end Developer focado em React, UI premium, dashboards e
-              experiências digitais modernas.
-            </p>
+  return (
+    <div className="pointer-events-none absolute inset-0 flex items-end px-5 pb-24 [perspective:1200px] lg:items-center lg:px-10 lg:pb-0">
+      <motion.div
+        style={motionOn ? { ...style, transformPerspective: 1200 } : { opacity: style.opacity }}
+        className="chapter-card max-w-[660px]"
+      >
+        <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.32em] text-accent2">
+          <span aria-hidden="true" className="h-px w-10 bg-accent" />
+          {chapter.kicker}
+        </p>
+        <h2 className="mt-5 font-display text-[clamp(2.6rem,6vw,5.6rem)] font-normal leading-[0.98] tracking-[-0.02em] text-paper">
+          {chapter.title} <em className="italic text-accent">{chapter.accent}</em>
+        </h2>
+        <p className="mt-5 max-w-md text-base leading-7 text-paper/85 sm:text-lg sm:leading-8">{chapter.text}</p>
+      </motion.div>
+    </div>
+  )
+}
 
-            <div className="mt-8 flex flex-wrap gap-2">
-              {['React', 'Dashboards', 'Landing Pages', 'UI Systems'].map(item => (
-                <span
-                  key={item}
-                  className="rounded-full border border-[#f4efe7]/10 bg-[#f4efe7]/5 px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#d8d0c3] sm:px-4 sm:text-[11px] sm:tracking-[0.18em]"
-                >
-                  {item}
+// Rampa calculada em JS. Para opacidade isso evita a aceleração por ScrollTimeline do
+// Framer Motion, que em alguns navegadores deixava camadas meio visíveis fora da hora.
+function useRamp(progress, [a, b], [from, to]) {
+  return useTransform(progress, v => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
+    return from + (to - from) * t
+  })
+}
+
+// Um pedaço de letra que vem dos destroços da colisão e encaixa no lugar.
+function Shard({ char, index, progress, range }) {
+  const r1 = Math.sin(index * 12.9898) * 43758.5453
+  const r2 = Math.sin(index * 78.233) * 12543.123
+  const rx = (r1 - Math.floor(r1) - 0.5) * 2
+  const ry = (r2 - Math.floor(r2) - 0.5) * 2
+  const [a, b] = range
+  const local = [a + (b - a) * (index % 7) * 0.05, b]
+  const x = useTransform(progress, local, [`${rx * 60}vw`, '0vw'])
+  const y = useTransform(progress, local, [`${ry * 45}vh`, '0vh'])
+  const rotate = useTransform(progress, local, [rx * 160, 0])
+  const opacity = useRamp(progress, local, [0, 1])
+
+  if (char === ' ') return <span className="inline-block w-[0.28em]" aria-hidden="true" />
+  return (
+    <motion.span
+      style={{ x, y, rotate, opacity, '--tx': `${(index * 37) % 100}%` }}
+      className="stone-type inline-block"
+      aria-hidden="true"
+    >
+      {char}
+    </motion.span>
+  )
+}
+
+// Fechamento: o mundo bélico fica na tela e vai para um lado; a frase entra deslizando pelo
+// outro, em pedra branca rachada com ouro. Depois vêm a assinatura e o contato.
+function WarWorld({ progress, motionOn }) {
+  const visibility = useTransform(progress, v => (v > 0.935 ? 'visible' : 'hidden'))
+  const shade = useRamp(progress, [0.935, 0.955], [0, 1])
+  const firstOpacity = useRamp(progress, [0.945, 0.958], [0, 1])
+  const firstX = useTransform(progress, [0.945, 0.962], ['-12vw', '0vw'])
+  const secondRange = [0.958, 0.975]
+  const secondOpacity = useRamp(progress, secondRange, [0, 1])
+  const endOpacity = useRamp(progress, [0.975, 0.985], [0, 1])
+  const endX = useTransform(progress, [0.975, 0.988], ['-6vw', '0vw'])
+  const second = 'Apenas o que eu construo.'
+  // Quebra fixa entre palavras: nunca parte uma palavra no meio.
+  const secondLines = ['Apenas o que', 'eu construo.']
+
+  return (
+    <motion.div style={{ visibility }} className="absolute inset-0">
+      {/* Só o lado do texto escurece, para a frase ler bem sem apagar o planeta. */}
+      <motion.div style={{ opacity: shade }} className="war-shade absolute inset-0" aria-hidden="true" />
+      <div className="relative flex h-full flex-col justify-end px-5 pb-24 text-center sm:justify-center sm:pb-0 sm:pl-[6vw] sm:pr-[48vw] sm:text-left">
+        <h2 className="font-display font-normal uppercase leading-[0.92] tracking-[0.01em]">
+          <motion.span
+            style={{ opacity: firstOpacity, x: motionOn ? firstX : 0 }}
+            className="stone-type stone-relief block text-[clamp(3rem,8.4vw,9rem)]"
+          >
+            Nada sobrevive.
+          </motion.span>
+          <span className="sr-only">{second}</span>
+          {motionOn ? (
+            <span className="stone-relief mt-4 block text-[clamp(1.7rem,3.9vw,4.2rem)] sm:mt-6" aria-hidden="true">
+              {secondLines.map((line, li) => (
+                <span key={line} className="block whitespace-nowrap">
+                  {line.split('').map((char, ci) => {
+                    const index = li * 13 + ci
+                    return <Shard key={index} char={char} index={index} progress={progress} range={secondRange} />
+                  })}
                 </span>
               ))}
-            </div>
-
-            <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:gap-4">
-              <Button href="#work">Explorar projetos</Button>
-              <Button href={BRAND.whatsapp} secondary>
-                Falar comigo
-              </Button>
-            </div>
-          </div>
-        </Scene>
-
-        <Scene type="left" delay={0.12} className="relative z-10">
-          <div className="relative ml-auto w-full max-w-[560px]">
-            <div className="absolute -inset-4 rounded-[2.5rem] bg-[#c7a15a]/8 blur-[52px] sm:-inset-8 sm:rounded-[3rem]" />
-
-            <div className="relative overflow-hidden rounded-[3rem] border border-[#f4efe7]/10 bg-[#0b0a08]/70 p-3 shadow-[0_50px_160px_rgba(0,0,0,.55)]">
-              <img
-                src="/forge-portrait.jpg"
-                alt="Mauricio Junior"
-                className="h-[420px] w-full rounded-[2.2rem] object-cover object-[50%_20%] saturate-[.85] contrast-[1.08] brightness-[.78] sm:h-[560px] sm:rounded-[2.4rem] lg:h-[620px]"
-              />
-
-              <div className="absolute inset-3 rounded-[2.2rem] bg-[linear-gradient(180deg,transparent_35%,rgba(5,5,5,.92)_100%)] sm:rounded-[2.4rem]" />
-
-              <div className="absolute bottom-5 left-5 right-5 rounded-[1.6rem] border border-[#f4efe7]/10 bg-[#050505]/82 p-4 sm:bottom-8 sm:left-8 sm:right-8 sm:rounded-3xl sm:p-5">
-                <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#c7a15a]">
-                  Engineering & Design
-                </p>
-                <p className="mt-2 text-sm leading-6 text-[#d8d0c3]">
-                  React, dashboards, landing pages e sistemas com direção visual e entrega real.
-                </p>
-              </div>
-            </div>
-          </div>
-        </Scene>
-      </div>
-    </SpatialSection>
-  )
-}
-
-function SectionTitle({ eyebrow, title, text, type = 'rise' }) {
-  return (
-    <Scene type={type} className="mb-14 grid gap-8 lg:grid-cols-[0.8fr_1.2fr] lg:items-end">
-      <div>
-        <p className="mb-4 text-xs font-semibold uppercase tracking-[0.35em] text-[#c7a15a]">
-          {eyebrow}
-        </p>
-        <h2 className="max-w-4xl text-4xl font-[Syne] font-semibold leading-[0.98] tracking-[-0.055em] text-[#f4efe7] md:text-6xl">
-          {title}
-        </h2>
-      </div>
-
-      {text && <p className="max-w-2xl text-lg leading-8 text-[#a89f91]">{text}</p>}
-    </Scene>
-  )
-}
-
-function Manifesto() {
-  return (
-    <div className="relative z-10 bg-[#050505]/80 backdrop-blur-[1px]">
-      <SpatialSection
-        id="manifesto"
-        scene={SCENES.manifesto}
-        className="mx-auto max-w-[1500px] px-5 py-20 lg:px-8"
-        shellClassName="forge-scene-focus"
-      >
-        <Scene type="depth">
-          <div className="relative overflow-hidden rounded-[3rem] border border-[#f4efe7]/10 bg-[#0b0a08]/88 p-8 shadow-[0_40px_140px_rgba(0,0,0,.45)] md:p-14 lg:p-20">
-            <div className="grid gap-14 lg:grid-cols-[0.85fr_1.15fr] lg:items-end">
-              <div>
-                <p className="mb-6 text-xs font-semibold uppercase tracking-[0.35em] text-[#c7a15a]">
-                  Manifesto
-                </p>
-                <h2 className="text-5xl font-[Syne] font-semibold leading-[0.95] tracking-[-0.07em] text-[#f4efe7] md:text-7xl">
-                  O site não precisa gritar. Precisa conduzir.
-                </h2>
-              </div>
-
-              <div>
-                <p className="text-xl leading-9 text-[#a89f91]">
-                  O Forge parte da ideia de que uma boa interface tem ritmo: silêncio, tensão,
-                  respiro, impacto e clareza. Menos efeito aleatório. Mais direção visual.
-                </p>
-
-                <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-5">
-                  {principles.map((item, index) => (
-                    <Scene key={item} type="rise" delay={index * 0.04}>
-                      <div className="rounded-2xl border border-[#f4efe7]/10 bg-[#050505]/60 px-4 py-5 text-center text-sm font-semibold text-[#d8d0c3]">
-                        {item}
-                      </div>
-                    </Scene>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Scene>
-      </SpatialSection>
-    </div>
-  )
-}
-
-function JourneyScene() {
-  const containerRef = useRef(null)
-  const trackRef = useRef(null)
-  const { scrollYProgress } = useScroll({ target: containerRef, offset: ['start start', 'end end'] })
-
-  // Import useScroll, useTransform from framer-motion at the top of file
-  const x = useTransform(scrollYProgress, [0, 1], ['0%', '-66.666%'])
-
-  return (
-    <div ref={containerRef} id="journey" style={{ height: '350vh', position: 'relative', zIndex: 10, backgroundColor: 'rgba(5,5,5,0.75)' }}>
-      <div style={{ position: 'sticky', top: 0, height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-        <SpatialSection
-          scene={SCENES.journey}
-          className="h-full px-5 pt-24 lg:px-8"
-          shellClassName="forge-scene-focus"
-        >
-          <div className="mb-10">
-            <SectionTitle
-              type="left"
-              eyebrow="Jornada / ritmo"
-              title="A jornada atravessa a tela."
-              text={null}
-            />
-          </div>
-
-          <motion.div
-            ref={trackRef}
-            style={{ x, display: 'flex', gap: '1.25rem', willChange: 'transform', width: `${milestones.length * (360 + 20)}px` }}
-          >
-            {milestones.map(([number, time, text], index) => (
-              <article
-                key={time}
-                style={{ width: 360, flexShrink: 0 }}
-                className="forge-emerge-card forge-scene-focus relative h-[320px] rounded-[1.6rem] border border-[#f4efe7]/10 bg-[#0c0b09]/88 p-6 shadow-[0_40px_140px_rgba(0,0,0,.42)]"
-              >
-                <p className="text-[3.5rem] font-[Syne] font-extrabold leading-none tracking-[-0.12em] text-[#c7a15a]/18">
-                  {number}
-                </p>
-                <p className="mt-4 text-xs font-semibold uppercase tracking-[0.32em] text-[#c7a15a]">
-                  {time}
-                </p>
-                <p className="mt-5 text-base leading-8 text-[#a89f91]">{text}</p>
-              </article>
-            ))}
-          </motion.div>
-        </SpatialSection>
-      </div>
-    </div>
-  )
-}
-
-function Work() {
-  const performance = usePerformanceProfile()
-
-  return (
-    <div className="relative z-10 bg-[#050505]/80 backdrop-blur-[1px]">
-      <SpatialSection
-        id="work"
-        scene={SCENES.work}
-        className="mx-auto max-w-[1500px] px-5 py-20 lg:px-8"
-        shellClassName="forge-scene-focus"
-      >
-        <SectionTitle
-          type="expand"
-          eyebrow="Projetos selecionados"
-          title="Projetos com leitura de produto e atmosfera própria."
-          text="Três atmosferas com leitura clara de produto: business frio, editorial quente e automação silenciosa."
-        />
-
-        <div className="grid gap-8">
-          {projects.map((project, index) => (
-            <Scene
-              key={project.title}
-              type={index % 2 === 0 ? 'depth' : 'left'}
-              delay={index * 0.08}
+            </span>
+          ) : (
+            <motion.span
+              style={{ opacity: secondOpacity }}
+              className="stone-type stone-relief mt-4 block text-[clamp(1.7rem,3.9vw,4.2rem)] sm:mt-6"
+              aria-hidden="true"
             >
-              <motion.article
-                whileHover={performance.hoverLift ? { y: -Math.max(2, performance.hoverLift - 2) } : undefined}
-                data-cursor="active"
-                style={PROJECT_TONES[project.slug] ?? PROJECT_TONES.jarvis}
-                className="forge-emerge-card forge-project-storyboard overflow-hidden rounded-[2.3rem] border border-[#f4efe7]/10 bg-[#0b0a08]/88 p-3 shadow-[0_40px_140px_rgba(0,0,0,.45)] sm:rounded-[2.8rem] sm:p-4"
-              >
-                <div className="relative grid gap-8 rounded-[2rem] bg-gradient-to-br from-[#f4efe7]/[0.025] via-transparent to-transparent p-5 sm:rounded-[2.4rem] sm:p-7 md:p-10 lg:grid-cols-[0.5fr_0.72fr_1.14fr] lg:items-start lg:gap-10">
-                  <div className="relative z-10">
-                    <p className="text-xs font-semibold uppercase tracking-[0.32em] text-[#c7a15a]">
-                      {project.label}
-                    </p>
-                    <p className="mt-3 inline-flex rounded-full border border-[#f4efe7]/10 bg-[#0f0f0e]/88 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#b7afa3]">
-                      {project.status}
-                    </p>
-                    <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#8f877b]">
-                      {project.summary}
-                    </p>
-                    <h3 className="mt-4 text-[2.8rem] font-[Syne] font-semibold tracking-[-0.06em] text-[#f4efe7] md:text-6xl">
-                      {project.title}
-                    </h3>
-                  </div>
+              {secondLines.map(line => (
+                <span key={line} className="block whitespace-nowrap">{line}</span>
+              ))}
+            </motion.span>
+          )}
+        </h2>
+        <motion.div style={{ opacity: endOpacity, x: motionOn ? endX : 0 }} className="flex flex-col items-center sm:items-start">
+          <p className="mt-8 flex items-center gap-3 font-display text-2xl italic text-gold sm:text-3xl">
+            <span aria-hidden="true" className="h-px w-10 bg-gold/70" />
+            Junior Silva
+          </p>
+          <a
+            href="#contato"
+            className="mt-6 inline-flex items-center gap-2 rounded-full border border-gold/60 px-6 py-3 text-sm font-semibold text-stone transition hover:border-gold hover:bg-gold hover:text-black"
+          >
+            Falar com o Junior
+            <Icon name="down" className="h-4 w-4" />
+          </a>
+        </motion.div>
+      </div>
+    </motion.div>
+  )
+}
 
-                  <div className="relative z-10">
-                    <p className="max-w-[42ch] text-base leading-8 text-[#b5ada1] md:text-lg">{project.text}</p>
-                    <p className="mt-4 max-w-[42ch] text-sm leading-7 text-[#8f877b]">
-                      {project.note}
-                    </p>
+function Hud({ progress }) {
+  const [active, setActive] = useState(0)
+  const [depth, setDepth] = useState(0)
+  const width = useTransform(progress, [0, 1], ['0%', '100%'])
 
-                    <div className="mt-6 flex flex-wrap gap-2.5">
-                      {project.tags.map(tag => (
-                        <span
-                          key={tag}
-                          className="rounded-full border border-[#f4efe7]/10 bg-[#f4efe7]/[0.04] px-3.5 py-1.5 text-[11px] font-semibold text-[#d8d0c3]"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
+  useMotionValueEvent(progress, 'change', value => {
+    const index = SCENES.findIndex(scene => value < scene.end)
+    setActive(index === -1 ? SCENES.length - 1 : index)
+    setDepth(Math.round(value * 100))
+  })
 
-                    {(project.demo || project.repo) && (
-                      <div className="mt-8 flex flex-wrap gap-3">
-                        {project.demo && <Button href={project.demo}>Demo</Button>}
-                        {project.repo && (
-                          <Button href={project.repo} secondary>
-                            GitHub
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <ProjectMockup index={index} project={project} />
-                </div>
-              </motion.article>
-            </Scene>
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 px-5 pb-5 lg:px-10 lg:pb-7">
+      <div className="mb-3 h-px w-full bg-white/15">
+        <motion.div className="h-px bg-accent" style={{ width }} />
+      </div>
+      <div className="flex items-center justify-between gap-4 text-[10px] uppercase tracking-[0.26em] text-muted sm:text-[11px]">
+        <ol className="flex gap-4 sm:gap-7">
+          {SCENES.map((scene, index) => (
+            <li key={scene.id} className={index === active ? 'text-paper' : ''}>
+              <span className={index === active ? 'text-accent' : ''}>{scene.id}</span>{' '}
+              <span className={index === active ? '' : 'hidden sm:inline'}>{scene.name}</span>
+            </li>
           ))}
-        </div>
-      </SpatialSection>
+        </ol>
+        <p className="tabular-nums">
+          Profundidade <span className="text-paper">{String(depth).padStart(3, '0')}</span>
+        </p>
+      </div>
     </div>
+  )
+}
+
+function Journey({ canvasRef, motionOn }) {
+  const ref = useRef(null)
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] })
+
+  useMotionValueEvent(scrollYProgress, 'change', value => {
+    canvasRef.current?.setProgress(value)
+  })
+
+  return (
+    <section id="viagem" ref={ref} className="relative h-[1000vh]" aria-label="Viagem">
+      <div className="sticky top-0 h-[100svh] overflow-hidden">
+        <div className="journey-scrim" aria-hidden="true" />
+        <Opening progress={scrollYProgress} motionOn={motionOn} />
+        {CHAPTERS.map(chapter => (
+          <ChapterOverlay key={chapter.scene} chapter={chapter} progress={scrollYProgress} motionOn={motionOn} />
+        ))}
+        <WarWorld progress={scrollYProgress} motionOn={motionOn} />
+        <Hud progress={scrollYProgress} />
+      </div>
+    </section>
   )
 }
 
 function Contact() {
   return (
-    <div className="relative z-10 bg-[#050505]/80 backdrop-blur-[1px]">
-      <SpatialSection
-        id="contato"
-        scene={SCENES.contact}
-        className="mx-auto max-w-6xl px-5 py-20 text-center lg:px-8"
-        shellClassName="forge-scene-focus"
-      >
-        <Scene type="final">
-          <div className="relative overflow-hidden rounded-[3rem] border border-[#f4efe7]/10 bg-[#0b0a08]/86 p-8 md:p-16">
-            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#c7a15a] to-transparent" />
+    <section id="contato" className="relative z-10 flex min-h-[100svh] items-center px-5 py-28 lg:px-10">
+      <div className="mx-auto w-full max-w-[1100px] text-center">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.34em] text-accent">Contato</p>
+        <h2 className="mt-6 font-display text-[clamp(3rem,8vw,7.5rem)] font-normal leading-[0.92] tracking-[-0.03em] text-paper">
+          {BRAND.name}
+        </h2>
+        <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-paper2 sm:text-xl sm:leading-9">
+          Desenvolvedor Front-end React júnior, disponível para vaga e estágio. Também topo freelas
+          de landing page e dashboard. Respondo por WhatsApp ou e-mail.
+        </p>
 
-            <p style={{ fontFamily: 'Syne', fontSize: 'clamp(80px, 14vw, 180px)', fontWeight: 800, letterSpacing: '-0.08em', color: 'rgba(199,161,90,0.06)', lineHeight: 1, marginBottom: -20 }}>MJR</p>
-            <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[#c7a15a]">
-              Cena final
-            </p>
-            <h2 className="mx-auto mt-6 max-w-4xl text-4xl font-[Syne] font-semibold tracking-[-0.06em] text-[#f4efe7] md:text-6xl">
-              Você tem o problema. Eu tenho a interface.
-            </h2>
-            <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-[#a89f91]">
-              Disponível para estágio front-end, freelas de produto e colaborações com quem leva interface a sério.
-            </p>
+        <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <a
+            href={BRAND.whatsapp}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-accent px-7 py-4 text-sm font-semibold text-ink shadow-[0_18px_60px_rgba(255,122,61,.3)] transition hover:bg-accent2 sm:w-auto"
+          >
+            <Icon name="whatsapp" className="h-5 w-5" />
+            Chamar no WhatsApp
+          </a>
+          <a
+            href={`mailto:${BRAND.email}`}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/20 bg-ink/60 px-7 py-4 text-sm font-semibold text-paper transition hover:border-accent hover:text-accent sm:w-auto"
+          >
+            <Icon name="mail" className="h-5 w-5" />
+            {BRAND.email}
+          </a>
+        </div>
 
-            <div className="mt-10 flex flex-col justify-center gap-4 sm:flex-row">
-              <Button href={BRAND.whatsapp}>WhatsApp</Button>
-              <Button href={`mailto:${BRAND.email}`} secondary>
-                E-mail
-              </Button>
-              <Button href={BRAND.github} secondary>
-                GitHub
-              </Button>
-            </div>
-          </div>
-        </Scene>
-      </SpatialSection>
-    </div>
+        <ContactIcons className="mt-8 justify-center" />
+      </div>
+    </section>
   )
 }
 
-function AppShell() {
-  const { mode, setMode, resolvedMode } = usePerformanceMode()
-  const prefersReducedMotion = useReducedMotion()
-  const isCompactViewport = useCompactViewport()
-  const [, setActiveSceneKey] = useState('hero')
-  const [loaded, setLoaded] = useState(false)
-  const handleLoaded = useCallback(() => setLoaded(true), [])
-  const performanceProfile = useMemo(
-    () =>
-      getPerformanceProfile(resolvedMode, {
-        prefersReducedMotion,
-        isCompactViewport,
-      }),
-    [isCompactViewport, prefersReducedMotion, resolvedMode],
-  )
-
-  useSpatialJourney(performanceProfile, setActiveSceneKey)
-
-  useEffect(() => {
-    document.documentElement.dataset.cursorMode = performanceProfile.cursorEnabled ? 'custom' : 'native'
-    document.documentElement.dataset.performanceMode = performanceProfile.key
-    document.documentElement.dataset.motion = performanceProfile.motionEnabled ? 'full' : 'reduce'
-
-    return () => {
-      delete document.documentElement.dataset.cursorMode
-      delete document.documentElement.dataset.performanceMode
-      delete document.documentElement.dataset.motion
-    }
-  }, [performanceProfile])
-
+// Relevo das letras de pedra: luz de cima à esquerda, sombra nas bordas e brilho no ouro.
+function StoneReliefFilter() {
   return (
-    <PerformanceProfileContext.Provider value={performanceProfile}>
-      <main
-        className="forge-root min-h-screen overflow-hidden bg-[#050505] text-[#f4efe7] antialiased"
-        data-performance-mode={performanceProfile.key}
-        data-motion={performanceProfile.motionEnabled ? 'full' : 'reduce'}
-        style={performanceProfile.cssVariables}
-      >
-        <PageIntroLoader onDone={handleLoaded} />
-        <BlackHoleBackground />
-        <GravityCursor />
-
-        <div style={{ opacity: loaded ? 1 : 0, transition: 'opacity 600ms ease', transitionDelay: '100ms' }}>
-          <Header />
-
-          <div className="forge-spatial-orbit">
-            <Hero />
-            <Manifesto />
-            <JourneyScene />
-            <Work />
-            <Contact />
-
-            <footer className="relative z-10 border-t border-[#f4efe7]/10 px-5 py-8 lg:px-8">
-              <div className="mx-auto flex max-w-[1500px] flex-col gap-4 text-sm text-[#766f65] md:flex-row md:items-center md:justify-between">
-                <p>
-                  &copy; 2026 {BRAND.signature} - {BRAND.name}
-                </p>
-                <p>React - UI premium - dashboards - automação aplicada à entrega</p>
-              </div>
-            </footer>
-          </div>
-        </div>
-
-        <div style={{ display: 'none' }}>
-          <PerformanceModeToggle
-            mode={mode}
-            setMode={setMode}
-            resolvedMode={performanceProfile.key}
-          />
-        </div>
-      </main>
-    </PerformanceProfileContext.Provider>
+    <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
+      <filter id="stone-relief" x="-5%" y="-10%" width="110%" height="120%" colorInterpolationFilters="sRGB">
+        <feGaussianBlur in="SourceAlpha" stdDeviation="1.6" result="blur" />
+        <feDiffuseLighting in="blur" surfaceScale="3.2" diffuseConstant="1.12" lightingColor="#ffffff" result="diffuse">
+          <feDistantLight azimuth="225" elevation="52" />
+        </feDiffuseLighting>
+        <feSpecularLighting in="blur" surfaceScale="3.2" specularConstant="0.8" specularExponent="24" lightingColor="#fff1cf" result="spec">
+          <feDistantLight azimuth="225" elevation="40" />
+        </feSpecularLighting>
+        <feComposite in="SourceGraphic" in2="diffuse" operator="arithmetic" k1="1.08" result="lit" />
+        <feComposite in="spec" in2="SourceAlpha" operator="in" result="specIn" />
+        <feComposite in="lit" in2="specIn" operator="arithmetic" k2="1" k3="0.45" result="shaded" />
+        <feComposite in="shaded" in2="SourceAlpha" operator="in" />
+      </filter>
+    </svg>
   )
 }
+
+/* --------------------------------------------------------------- app ---- */
 
 export default function App() {
-  return <AppShell />
+  const prefersReducedMotion = useReducedMotion()
+  const isCompactViewport = useMedia('(max-width: 767px)')
+  const [mode] = useState(() => forcedFx ?? clampAutoMode(getInitialAutoMode()))
+  const profile = useMemo(
+    () =>
+      getPerformanceProfile(mode, {
+        prefersReducedMotion: prefersReducedMotion && !forcedFx,
+        isCompactViewport,
+      }),
+    [mode, prefersReducedMotion, isCompactViewport],
+  )
+  const canvasRef = useRef(null)
+
+  // Rolagem suave (Lenis) na roda do mouse e no trackpad. No toque fica a rolagem nativa do
+  // celular, que já tem inércia própria. Quem pede menos movimento fica sem nada disso.
+  useEffect(() => {
+    if (!profile.motionEnabled) return undefined
+    const lenis = new Lenis({
+      lerp: 0.085,
+      smoothWheel: true,
+      syncTouch: false,
+      autoRaf: true,
+      anchors: { offset: -88 },
+    })
+    return () => lenis.destroy()
+  }, [profile.motionEnabled])
+
+  useEffect(() => {
+    document.documentElement.dataset.performanceMode = profile.key
+    document.documentElement.dataset.motion = profile.motionEnabled ? 'full' : 'reduce'
+  }, [profile])
+
+  useEffect(() => {
+    // Limpa a preferência do menu de performance antigo, que podia travar o modo.
+    try {
+      localStorage.removeItem('mjr-performance-mode')
+    } catch {
+      /* armazenamento indisponível */
+    }
+  }, [])
+
+  return (
+    <PerformanceProfileContext.Provider value={profile}>
+      <a
+        href="#contato"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-ink"
+      >
+        Pular para o contato
+      </a>
+
+      <StoneReliefFilter />
+      <JourneyCanvas ref={canvasRef} tier={profile.key} animate={profile.motionEnabled} />
+      <Header />
+
+      <main className="relative z-10 text-paper antialiased">
+        <Journey canvasRef={canvasRef} motionOn={profile.motionEnabled} />
+        <Contact />
+      </main>
+
+      <footer className="relative z-10 border-t border-white/10 bg-ink/85 px-5 py-6 lg:px-10">
+        <div className="mx-auto flex max-w-[1500px] flex-col gap-3 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+          <p>
+            &copy; {new Date().getFullYear()} {BRAND.name}
+          </p>
+          <p>Feito com React e WebGL puro, sem biblioteca 3D.</p>
+        </div>
+      </footer>
+
+      {showPerfOverlay && <PerfOverlay />}
+    </PerformanceProfileContext.Provider>
+  )
 }
