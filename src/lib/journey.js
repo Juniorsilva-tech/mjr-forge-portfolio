@@ -42,7 +42,7 @@ uniform float uWarp;
 #define HAND_STEPS ${Math.max(24, Math.round(belicoSteps * 0.8))}
 #define BQ 1.5
 #define BELICO_ANGLE 0.95
-#define BELICO_PITCH 0.62
+#define BELICO_PITCH 0.0
 #define SPARKS ${Math.round(particles * 0.4)}
 #define SHADOW_STEPS ${shadowSteps}
 #define EARTH_RELIEF ${relief}
@@ -1003,35 +1003,37 @@ bool belicoHit(vec3 ro, vec3 rd, vec3 c, float Rb, out vec3 hp) {
 // ---- A mão que segura o mundo bélico ----
 // Coordenadas em raios do planeta, com o centro dele na origem: x para a direita da tela,
 // y para cima, z para a câmera.
-// Mão modelada (malha do WebXR Input Profiles, licença MIT), posada em concha e convertida
-// num campo de distância 3D guardado em fatias numa imagem (public/mao-sdf.png).
-const vec3 HAND_MIN = vec3(-1.2523, -2.2001, -0.6435);
-const vec3 HAND_MAX = vec3(1.2677, 0.4399, 1.5165);
-const vec3 HAND_DIM = vec3(127.0, 133.0, 109.0);
-const vec2 HAND_ATLAS = vec2(1397.0, 1330.0);
-const float HAND_COLS = 11.0;
+// Mão modelada (malha do WebXR Input Profiles, licença MIT), posada de palma para cima e
+// convertida num campo de distância 3D guardado em fatias numa imagem (public/mao-sdf.png).
+const vec3 HAND_MIN = vec3(-1.8261, -2.5457, -1.3209);
+const vec3 HAND_MAX = vec3(2.4539, 0.2143, 2.0391);
+const vec3 HAND_DIM = vec3(215.0, 139.0, 169.0);
+const vec2 HAND_ATLAS = vec2(2795.0, 1807.0);
+const float HAND_COLS = 13.0;
 const float HAND_BAND = 0.300;
+const vec3 ARM_A = vec3(-1.0829, -1.8941, 0.5139);
+const vec3 ARM_D = vec3(-0.8840, -0.2809, 0.3737);
 float hSeamAt(vec3 p, vec3 a, vec3 d) {
   vec3 pa = p - a;
-  return length(pa) < 0.2 ? abs(dot(pa, d)) : 1.0;
+  return length(pa) < 0.25 ? abs(dot(pa, d)) : 1.0;
 }
 // Juntas dos dedos e do polegar: anéis de ouro.
 float handSeams(vec3 p) {
   float m = 1.0;
-  m = min(m, hSeamAt(p, vec3(-0.2337, -0.9000, 0.7288), vec3(-0.3354, 0.7640, 0.5512)));
-  m = min(m, hSeamAt(p, vec3(-0.4315, -0.4496, 1.0537), vec3(-0.2486, 0.9594, 0.1328)));
-  m = min(m, hSeamAt(p, vec3(-0.5100, -0.1465, 1.0957), vec3(-0.0801, 0.9445, -0.3186)));
-  m = min(m, hSeamAt(p, vec3(0.0500, -0.9200, 0.8000), vec3(-0.0107, 0.8174, 0.5760)));
-  m = min(m, hSeamAt(p, vec3(0.0435, -0.4218, 1.1511), vec3(0.0066, 0.9820, 0.1887)));
-  m = min(m, hSeamAt(p, vec3(0.0458, -0.0701, 1.2187), vec3(0.0227, 0.9480, -0.3176)));
-  m = min(m, hSeamAt(p, vec3(0.2995, -0.9408, 0.6979), vec3(0.3730, 0.7717, 0.5151)));
-  m = min(m, hSeamAt(p, vec3(0.5074, -0.5107, 0.9850), vec3(0.3277, 0.9332, 0.1475)));
-  m = min(m, hSeamAt(p, vec3(0.6206, -0.1884, 1.0359), vec3(0.1097, 0.9218, -0.3718)));
-  m = min(m, hSeamAt(p, vec3(0.5281, -0.9636, 0.5310), vec3(0.5849, 0.7378, 0.3368)));
-  m = min(m, hSeamAt(p, vec3(0.7911, -0.6320, 0.6824), vec3(0.5369, 0.8418, -0.0560)));
-  m = min(m, hSeamAt(p, vec3(0.9329, -0.4097, 0.6677), vec3(0.2136, 0.8847, -0.4143)));
-  m = min(m, hSeamAt(p, vec3(-0.5661, -0.9539, 0.2683), vec3(-0.7057, 0.4968, 0.5051)));
-  m = min(m, hSeamAt(p, vec3(-0.8761, -0.7357, 0.4902), vec3(-0.3534, 0.8418, -0.4080)));
+  m = min(m, hSeamAt(p, vec3(0.7310, -1.6559, 0.3336), vec3(0.9168, 0.3818, -0.1173)));
+  m = min(m, hSeamAt(p, vec3(1.5624, -1.3096, 0.2272), vec3(0.7167, 0.6966, 0.0321)));
+  m = min(m, hSeamAt(p, vec3(1.9108, -0.9710, 0.2429), vec3(0.6331, 0.7736, 0.0256)));
+  m = min(m, hSeamAt(p, vec3(0.6200, -1.6000, -0.1000), vec3(0.8322, 0.4914, -0.2568)));
+  m = min(m, hSeamAt(p, vec3(1.4004, -1.1392, -0.3408), vec3(0.6132, 0.7881, -0.0535)));
+  m = min(m, hSeamAt(p, vec3(1.7383, -0.7050, -0.3703), vec3(0.5399, 0.8415, -0.0205)));
+  m = min(m, hSeamAt(p, vec3(0.3426, -1.4243, -0.3553), vec3(0.6935, 0.5655, -0.4463)));
+  m = min(m, hSeamAt(p, vec3(0.9372, -0.9394, -0.7379), vec3(0.4894, 0.8521, -0.1853)));
+  m = min(m, hSeamAt(p, vec3(1.1973, -0.4865, -0.8364), vec3(0.3893, 0.9211, 0.0039)));
+  m = min(m, hSeamAt(p, vec3(0.0061, -1.2097, -0.5332), vec3(0.5882, 0.6414, -0.4925)));
+  m = min(m, hSeamAt(p, vec3(0.4129, -0.7661, -0.8738), vec3(0.3499, 0.8948, -0.2772)));
+  m = min(m, hSeamAt(p, vec3(0.5550, -0.4026, -0.9864), vec3(0.3315, 0.9385, -0.0966)));
+  m = min(m, hSeamAt(p, vec3(0.3585, -1.4512, 1.1531), vec3(0.8629, 0.2176, 0.4561)));
+  m = min(m, hSeamAt(p, vec3(0.9417, -1.3041, 1.4614), vec3(0.7086, 0.3430, 0.6166)));
   return m;
 }
 float hNailAt(vec3 p, vec3 c, vec3 ax, vec3 dn) {
@@ -1039,16 +1041,16 @@ float hNailAt(vec3 p, vec3 c, vec3 ax, vec3 dn) {
   float al = dot(l, ax);
   float sd = dot(l, dn);
   float lat = length(l - ax * al - dn * sd);
-  return smoothstep(1.0, 0.75, length(vec2((al - 0.02) / 0.095, lat / 0.06))) * step(0.0, sd) * 0.85;
+  return smoothstep(1.0, 0.75, length(vec2((al - 0.03) / 0.14, lat / 0.09))) * step(0.0, sd) * 0.85;
 }
 // Unhas: polidas, do lado de fora das pontas dos dedos.
 float handNails(vec3 p) {
   float m = 0.0;
-  m = max(m, hNailAt(p, vec3(-0.5179, -0.0541, 1.0645), vec3(-0.0801, 0.9445, -0.3186), vec3(-0.4819, 0.2431, 0.8418)));
-  m = max(m, hNailAt(p, vec3(0.0482, 0.0277, 1.1859), vec3(0.0227, 0.9480, -0.3176), vec3(0.0495, 0.3162, 0.9474)));
-  m = max(m, hNailAt(p, vec3(0.6316, -0.0954, 0.9984), vec3(0.1097, 0.9218, -0.3718), vec3(0.6025, 0.2358, 0.7625)));
-  m = max(m, hNailAt(p, vec3(0.9544, -0.3207, 0.6260), vec3(0.2136, 0.8847, -0.4143), vec3(0.9039, -0.0181, 0.4273)));
-  m = max(m, hNailAt(p, vec3(-0.9205, -0.6299, 0.4389), vec3(-0.3534, 0.8418, -0.4080), vec3(-0.9302, -0.2700, 0.2485)));
+  m = max(m, hNailAt(p, vec3(2.0062, -0.8545, 0.2467), vec3(0.6331, 0.7736, 0.0256), vec3(0.7674, -0.6317, 0.1096)));
+  m = max(m, hNailAt(p, vec3(1.8239, -0.5715, -0.3735), vec3(0.5399, 0.8415, -0.0205), vec3(0.8237, -0.5332, -0.1932)));
+  m = max(m, hNailAt(p, vec3(1.2577, -0.3436, -0.8358), vec3(0.3893, 0.9211, 0.0039), vec3(0.7741, -0.3249, -0.5434)));
+  m = max(m, hNailAt(p, vec3(0.6064, -0.2573, -1.0013), vec3(0.3315, 0.9385, -0.0966), vec3(0.4909, -0.2590, -0.8318)));
+  m = max(m, hNailAt(p, vec3(1.0787, -1.2378, 1.5806), vec3(0.7086, 0.3430, 0.6166), vec3(0.0791, -0.9070, 0.4136)));
   return m;
 }
 float handTile(vec3 q, float zi) {
@@ -1062,7 +1064,8 @@ float hSmin(float a, float b, float k) {
   return mix(b, a, h) - k * h * (1.0 - h);
 }
 // Caixa que envolve a mão e o antebraço (para a marcha só entrar onde precisa).
-const vec3 HAND_BMIN = vec3(-1.3, -4.4, -2.9);
+const vec3 HAND_BMIN = min(HAND_MIN, ARM_A + ARM_D * 3.0 - 0.6);
+const vec3 HAND_BMAX = max(HAND_MAX, ARM_A + ARM_D * 3.0 + 0.6);
 float handSdf(vec3 p) {
   vec3 q = (p - HAND_MIN) / (HAND_MAX - HAND_MIN);
   vec3 dq = max(max(-q, q - 1.0), 0.0) * (HAND_MAX - HAND_MIN);
@@ -1077,13 +1080,13 @@ float handSdf(vec3 p) {
     d = (v - 0.5) * 2.0 * HAND_BAND - 0.035;
   }
   // O antebraço continua o punho para fora da tela.
-  vec3 a = vec3(0.09, -1.72, -0.08);
-  vec3 b = a + vec3(0.02, -0.68, -0.73) * 3.0;
+  vec3 a = ARM_A;
+  vec3 b = a + ARM_D * 3.0;
   vec3 pa = p - a;
   vec3 ba = b - a;
   float hh = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-  float arm = length(pa - ba * hh) - mix(0.36, 0.52, hh);
-  return hSmin(d, arm, 0.14);
+  float arm = length(pa - ba * hh) - mix(0.5, 0.62, hh);
+  return hSmin(d, arm, 0.3);
 }
 
 // Chão da primeira Terra modelado por código: campo de altura com ruído "ridged"
@@ -1545,7 +1548,7 @@ vec3 sceneCollision(vec2 uv, float k) {
   float close = smoothstep(0.68, 0.82, k);
   // Quando a mão chega, a câmera recua e desce o olhar para caber o planeta e a mão.
   float holdK = smoothstep(0.72, 0.86, k);
-  vec3 cam1 = mid - side * (16.0 + 2.0 * contactT * (1.0 - mergeT) - 5.5 * close + 3.5 * holdK) + vec3(0.0, 1.2 - close * 0.8, 0.0);
+  vec3 cam1 = mid - side * (16.0 + 2.0 * contactT * (1.0 - mergeT) - 5.5 * close + 8.5 * holdK) + vec3(0.0, 1.2 - close * 0.8, 0.0);
   // Câmera em três tempos: na rua olhando a outra Terra; sobe por cima da cidade e sai da
   // primeira Terra (o horizonte dela embaixo, a outra Terra à frente, cada vez maior);
   // depois abre de lado para mostrar as duas se chocando.
@@ -1560,7 +1563,7 @@ vec3 sceneCollision(vec2 uv, float k) {
   vec3 hz = normalize(towardB - n0 * dot(towardB, n0));
   vec3 look0 = cam0 + normalize(hz * 0.88 + n0 * 0.47) * 10.0;
   // Olhando a outra Terra com a borda da nossa embaixo do quadro.
-  vec3 tgt = mix(mix(look0, mix(cB, cA, 0.3), rise), mid - vec3(0.0, R * 0.38 * holdK * (wide ? 1.0 : 0.0), 0.0), swing);
+  vec3 tgt = mix(mix(look0, mix(cB, cA, 0.3), rise), mid + vec3(0.0, R * 0.3 * holdK * (wide ? 1.0 : 0.0), 0.0), swing);
   vec3 fw = normalize(tgt - ro);
   vec3 upRef = normalize(mix(mix(n0, normalize(camMid - cA), rise), vec3(0.0, 1.0, 0.0), swing));
   vec3 rt = normalize(cross(upRef, fw));
@@ -2007,7 +2010,7 @@ vec3 sceneCollision(vec2 uv, float k) {
       // Esfera que envolve a mão inteira: só marcha quem passa por ela.
       vec3 ivd = 1.0 / hRd;
       vec3 ta = (HAND_BMIN - hRo) * ivd;
-      vec3 tb = (HAND_MAX - hRo) * ivd;
+      vec3 tb = (HAND_BMAX - hRo) * ivd;
       vec3 tmn = min(ta, tb);
       vec3 tmx = max(ta, tb);
       float tIn = max(max(tmn.x, tmn.y), tmn.z);
@@ -2051,6 +2054,10 @@ vec3 sceneCollision(vec2 uv, float k) {
           float wrap = dot(hn, hk) * 0.5 + 0.5;
           vec3 hc = stone * (dif * sh + wrap * 0.35 + 0.05 + max(dot(hn, hv), 0.0) * 0.22) * mix(0.35, 1.0, ao);
           hc += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-hk, hn), hv), 0.0), 24.0) * 0.18 * sh;
+          // O planeta acende a palma: luz quente vinda de cima, caindo com a distância.
+          vec3 toW = -hpc;
+          float dW = length(toW);
+          hc += vec3(1.0, 0.72, 0.38) * max(dot(hn, toW / dW), 0.0) * 0.55 / (1.0 + (dW - 1.0) * (dW - 1.0) * 1.5) * mix(0.4, 1.0, ao);
           // Brasa vindo de baixo: luz quente nas faces viradas para o chão.
           hc += vec3(1.0, 0.42, 0.12) * max(-hn.y, 0.0) * 0.35 * (0.7 + 0.3 * sin(uTime * 1.3));
           // Kintsugi: juntas e algumas rachaduras em ouro.
@@ -2065,7 +2072,7 @@ vec3 sceneCollision(vec2 uv, float k) {
           hc = mix(hc, goldC * 1.15 + vec3(1.0, 0.9, 0.7) * pow(max(dot(gr, hk), 0.0), 80.0) * 1.5, nail);
           hc += vec3(1.0, 0.97, 0.92) * pow(1.0 - max(dot(hn, hv), 0.0), 3.0) * 0.2;
           // O antebraço some no escuro: a mão parece sair do vazio.
-          hc *= smoothstep(-3.0, -1.9, hpc.y);
+          hc *= 1.0 - smoothstep(0.6, 2.2, dot(hpc - ARM_A, ARM_D));
           col = mix(col, hc, handK * studio);
           gCoc = max(gCoc, 0.0);
         }
