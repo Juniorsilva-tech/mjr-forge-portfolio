@@ -26,6 +26,7 @@ precision highp float;
 uniform sampler2D uBelicoTex;
 uniform sampler2D uTerrainTex;
 uniform sampler2D uBelicoDetail;
+uniform sampler2D uLand;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uP;
@@ -38,7 +39,7 @@ uniform float uWarp;
 #define SYN_STEPS ${synSteps}
 #define BELICO_STEPS ${belicoSteps}
 #define BQ 1.5
-#define BELICO_ANGLE 0.9
+#define BELICO_ANGLE 0.95
 #define SPARKS ${Math.round(particles * 0.4)}
 #define SHADOW_STEPS ${shadowSteps}
 #define EARTH_RELIEF ${relief}
@@ -761,21 +762,28 @@ vec3 impactSurface(vec3 col, vec3 hit, vec3 n, vec3 cp, float impact, float seed
   return col;
 }
 
+// Mapa-múndi na esfera (equirretangular): R = terra, G = Brasil, B = plataforma.
+const vec3 NBRAZIL = vec3(0.6063, -0.1736, -0.7760);
+vec3 worldMap(vec3 n) {
+  vec2 uv = vec2(atan(n.z, n.x) * 0.1591549 + 0.5, acos(clamp(n.y, -1.0, 1.0)) * 0.3183099);
+  return texture2D(uLand, uv).rgb;
+}
+
 // Duas fendas grandes, como na foto: uma faixa longa na diagonal perto do equador e outra
 // mais baixa, curva. Bordas sinuosas por ruído; o fundo é fundo, com as paredes à vista.
 float belicoCanyon(vec3 n) {
   vec3 q = n * BQ;
   float wob = (noise3(q * 2.2) - 0.5) * 0.12 + (noise3(q * 7.0) - 0.5) * 0.035;
-  vec3 a1 = normalize(vec3(0.42, 0.86, 0.28));
-  vec3 a2 = normalize(vec3(-0.25, 0.95, -0.2));
-  float d1 = abs(dot(n, a1) + wob);
-  float d2 = abs(dot(n, a2) + 0.3 + wob * 1.3);
-  float w1 = 0.095 + 0.04 * noise3(q * 1.7 + 2.0);
-  float w2 = 0.075 + 0.035 * noise3(q * 1.9 - 4.0);
-  // Cada fenda se fecha em alguns trechos, para não parecer um corte de régua.
-  float m1 = smoothstep(0.3, 0.45, noise3(q * 0.8 + 11.0));
-  float m2 = smoothstep(0.35, 0.5, noise3(q * 0.8 - 7.0));
-  return max(smoothstep(w1, w1 * 0.35, d1) * m1, smoothstep(w2, w2 * 0.35, d2) * m2);
+  // A rachadura principal atravessa o Brasil de noroeste a sudeste e morre no oceano.
+  vec3 a1 = normalize(vec3(0.542, 0.8176, 0.1944));
+  float d1 = abs(dot(n, a1) + wob * 0.6);
+  float w1 = 0.05 + 0.025 * noise3(q * 1.7 + 2.0);
+  float m1 = smoothstep(0.62, 0.8, dot(n, NBRAZIL));
+  // Ramos menores saindo da principal, ainda dentro do continente.
+  vec3 a2 = normalize(vec3(-0.3, 0.55, -0.78));
+  float d2 = abs(dot(n, a2) + wob);
+  float m2 = smoothstep(0.78, 0.9, dot(n, NBRAZIL)) * 0.8;
+  return max(smoothstep(w1, w1 * 0.3, d1) * m1, smoothstep(0.03, 0.01, d2) * m2);
 }
 
 // Mundo bélico com geometria de verdade (campo de altura em volta de uma esfera):
@@ -785,9 +793,11 @@ float belicoCut(vec3 n) {
   // Poucas fendas grandes e fundas (onde fica o ouro).
   float big = abs(fbm3(q * 0.7) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.01 * noise3(q * 13.0);
-  float deep = smoothstep(w, w * 0.3, big) * 0.75;
+  vec3 wm = worldMap(n);
+  float land = smoothstep(0.38, 0.62, wm.r);
+  float deep = smoothstep(w, w * 0.3, big) * 0.45 * land;
   float canyon = belicoCanyon(n);
-  deep = max(deep, canyon * 1.25);
+  deep = max(deep, canyon * 1.3);
   // Fragmentos de ouro com geometria no fundo das fendas: células domadas que sobem do fundo.
   float nug = crack3(q * 5.0 + 2.0);
   deep -= deep * smoothstep(0.0, 0.35, nug) * 0.32;
@@ -799,14 +809,17 @@ float belicoCut(vec3 n) {
   float pit = smoothstep(0.78, 0.97, noise3(q * 11.0)) * 0.006;
   float rim = smoothstep(0.0, 0.5, canyon) * (1.0 - smoothstep(0.6, 1.0, canyon));
   float chips = (abs(noise3(q * 5.0) - 0.5) * 0.022 + noise3(q * 19.0) * 0.006) * (1.0 + groove * 3.0 + rim * 5.0);
-  return max(deep, groove * 0.36 + plate) + chips + pit;
+  // Oceanos rebaixados e lisos; a plataforma continental sobe devagar até a costa.
+  float ocean = (1.0 - land) * (0.16 + 0.14 * (1.0 - wm.b));
+  return max(deep, (groove * 0.36 + plate) * land) + (chips + pit) * mix(0.25, 1.0, land) + ocean;
 }
 
 float belicoDeep(vec3 n) {
   vec3 q = n * BQ;
   float big = abs(fbm3(q * 0.7) - 0.5);
   float w = 0.03 + 0.035 * noise3(q * 1.6 + 5.0) + 0.01 * noise3(q * 13.0);
-  return max(smoothstep(w, w * 0.3, big) * 0.75, belicoCanyon(n));
+  float land = smoothstep(0.38, 0.62, worldMap(n).r);
+  return max(smoothstep(w, w * 0.3, big) * 0.45 * land, belicoCanyon(n));
 }
 
 // O relevo do bélico e do chão é pré-calculado uma vez numa textura (16 bits em dois canais);
@@ -846,9 +859,12 @@ vec4 belicoDetail(vec3 n) {
 #endif
 }
 
+float gFront = -2.0;
 float belicoSdf(vec3 p, float Rb) {
   float r = length(p);
-  return r - (Rb - belicoCutFast(p / r) * Rb * 0.21);
+  // Durante a formação o relevo cresce a partir do Brasil; antes da frente, magma liso.
+  float grow = smoothstep(gFront - 0.02, gFront + 0.3, dot(p / r, NBRAZIL));
+  return r - (Rb - belicoCutFast(p / r) * Rb * 0.21 * mix(0.12, 1.0, grow));
 }
 
 // Sombra do próprio relevo: anda do ponto em direção à luz e vê o quanto raspa no terreno.
@@ -905,7 +921,11 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   vec4 det = belicoDetail(n0);
   float seamGold = smoothstep(0.03 + 0.02 * noise3(q * 9.0), 0.004, det.x);
   float deepM = det.y;
-  float goldness = max(smoothstep(0.45, 0.8, deepM) * smoothstep(0.25, 0.5, cut), seamGold);
+  vec3 wmS = worldMap(n0);
+  float landS = smoothstep(0.38, 0.62, wmS.r);
+  float coastGold = 1.0 - smoothstep(0.02, 0.07, abs(wmS.r - 0.5));
+  seamGold *= landS;
+  float goldness = max(max(smoothstep(0.45, 0.8, deepM) * smoothstep(0.25, 0.5, cut), seamGold), coastGold * 0.9);
   vec3 cellId = floor(q * 9.0 + (noise3(q * 7.0) - 0.5) * 1.0);
   float facet = hash(cellId);
   vec3 fn = normalize(nrm + (vec3(hash(cellId + 1.3), hash(cellId + 2.7), hash(cellId + 4.1)) - 0.5) * 0.28);
@@ -922,15 +942,17 @@ vec3 belicoShade(vec3 p, vec3 rd, float Rb, float heat, mat2 spinB) {
   // Pedra: branca, com manchas leves, luz de estúdio suave e borda acesa por trás.
   float vein = smoothstep(0.025, 0.0, abs(fbm3(q * 1.8 + vec3(fbm3(q * 1.2), 0.0, 0.0)) - 0.5));
   vec3 stone = vec3(0.98, 0.975, 0.96) * (0.96 + 0.04 * noise3(q * 3.0)) * (1.0 - vein * 0.1);
+  // Oceano: mármore mais frio e polido, um tom abaixo dos continentes.
+  stone = mix(vec3(0.34, 0.35, 0.38) * (0.9 + 0.1 * noise3(q * 2.0)), stone, landS);
   float dif = max(dot(nrm, key), 0.0);
   float wrap = dot(nrm, key) * 0.5 + 0.5;
   vec3 stoneCol = stone * (dif * 1.0 * shadow + wrap * 0.5 * mix(0.65, 1.0, shadow) * day + max(dot(nrm, fill), 0.0) * 0.12 + 0.03 + 0.08 * day);
   stoneCol += vec3(1.0, 0.97, 0.92) * pow(max(dot(reflect(-key, nrm), -rd), 0.0), 20.0) * 0.12 * shadow;
 
   // Fios de ouro finos na superfície, como nas rachaduras pequenas da foto.
-  float hair = smoothstep(0.011, 0.0, det.z) * smoothstep(0.12, 0.45, noise3(q * 2.0 + 9.0));
+  float hair = smoothstep(0.011, 0.0, det.z) * smoothstep(0.12, 0.45, noise3(q * 2.0 + 9.0)) * landS;
   stoneCol = mix(stoneCol, gold * (0.5 + dif * 0.9) + gspec * 0.6, hair * 0.85);
-  float fineDark = smoothstep(0.006, 0.0, det.w) * smoothstep(0.25, 0.55, noise3(q * 3.0 - 2.0));
+  float fineDark = smoothstep(0.006, 0.0, det.w) * smoothstep(0.25, 0.55, noise3(q * 3.0 - 2.0)) * landS;
   stoneCol *= 1.0 - fineDark * 0.45;
   vec3 col = mix(stoneCol, goldCol, goldness) * mix(0.25, 1.0, ao);
   // O ouro lá dentro ilumina as paredes da fenda.
@@ -1221,6 +1243,14 @@ vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, float 
     float carsA = step(0.82, fract(g.y * 0.9 - uTime * 0.7 + floor(g.x / 4.0) * 0.37)) * smoothstep(0.03, 0.0, abs(lane - 0.03));
     float carsB = step(0.82, fract(g.y * 0.9 + uTime * 0.55 + floor(g.x / 4.0) * 0.71)) * smoothstep(0.03, 0.0, abs(lane + 0.03));
     col += (vec3(1.0, 0.92, 0.8) * carsA * 1.6 + vec3(1.0, 0.15, 0.08) * carsB * 1.2) * onAveX;
+    // Sombra suave dos prédios na rua: a luz da Terra no céu, bloqueada por quem está no caminho.
+    float shG = 0.0;
+    for (int j = 1; j <= 3; j++) {
+      vec3 ps = p + ld * (0.3 * float(j) * float(j));
+      vec2 cs = floor(ps.xz);
+      if (!cityStreet(cs) && ps.y < cityHeight(cs)) shG += 1.0;
+    }
+    col += vec3(0.1, 0.16, 0.36) * (1.0 - shG / 3.0) * 0.4 * max(ld.y, 0.2);
     // Reflexo do céu azul no asfalto molhado.
     col += skyCol * 0.18 * pow(1.0 - abs(rd.y), 6.0);
   } else if (tHit < 1e4 && tHit < hillT) {
@@ -1231,6 +1261,14 @@ vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, float 
     vec3 base = mix(vec3(0.05, 0.058, 0.08), vec3(0.12, 0.115, 0.12), bh);
     // Luz azul da Terra no céu, mais forte nas arestas (contorno).
     float earth = max(dot(n, ld), 0.0);
+    // Sombra de um prédio no outro (duas sondas na direção da Terra, borda macia).
+    float shF = 0.0;
+    for (int j = 1; j <= 2; j++) {
+      vec3 ps = p + n * 0.02 + ld * (0.45 * float(j));
+      vec2 cs = floor(ps.xz);
+      if (cs != cHit && !cityStreet(cs) && ps.y < cityHeight(cs)) shF += 0.5;
+    }
+    earth *= 1.0 - shF * 0.8;
     float u = abs(n.x) > 0.5 ? p.z : p.x;
     float u0 = abs(n.x) > 0.5 ? bMinHit.z : bMinHit.x;
     float u1 = abs(n.x) > 0.5 ? bMaxHit.z : bMaxHit.x;
@@ -1305,6 +1343,57 @@ vec3 cityView(vec3 rdW, vec3 up, vec3 toward, vec3 lightDir, vec3 skyCol, float 
   fog *= mix(1.0, 0.55, smoothstep(0.5, 3.0, (ro + rd * t).y));
   col = mix(col, haze, clamp(fog, 0.0, 0.9));
   return col;
+}
+
+// Pessoa em silhueta (pés na origem, altura ~0,16): cabeça, tronco, pernas e braços em
+// três poses: apontando para o céu, mãos na cabeça ou braços caídos.
+float seg2(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a;
+  vec2 ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+float personSdf(vec2 p, float pose, float t) {
+  float w = 0.8 + 0.4 * fract(pose * 7.3);
+  // Cabeça, pescoço, ombros, tronco afinando na cintura, casaco abrindo e pernas.
+  float d = length((p - vec2(0.0, 0.153)) * vec2(1.0, 0.9)) - 0.0125;
+  d = min(d, seg2(p, vec2(0.0, 0.14), vec2(0.0, 0.132)) - 0.006);
+  d = min(d, seg2(p, vec2(-0.016 * w, 0.128), vec2(0.016 * w, 0.128)) - 0.007);
+  d = min(d, seg2(p, vec2(0.0, 0.124), vec2(0.0, 0.085)) - 0.014 * w);
+  float coat = seg2(p, vec2(0.0, 0.09), vec2(0.0, 0.055)) - (0.012 + 0.006 * smoothstep(0.09, 0.055, p.y)) * w;
+  d = min(d, coat);
+  d = min(d, seg2(p, vec2(-0.006, 0.06), vec2(-0.009, 0.0)) - 0.0062);
+  d = min(d, seg2(p, vec2(0.006, 0.06), vec2(0.01, 0.0)) - 0.0062);
+  vec2 shL = vec2(-0.017 * w, 0.126);
+  vec2 shR = vec2(0.017 * w, 0.126);
+  vec2 elL;
+  vec2 elR;
+  vec2 hL;
+  vec2 hR;
+  if (pose < 0.35) {
+    // Apontando para a outra Terra; a outra mão na boca.
+    elR = shR + vec2(0.016, 0.022);
+    hR = elR + vec2(0.016, 0.026 + 0.003 * sin(t * 2.0));
+    elL = shL + vec2(0.002, -0.03);
+    hL = vec2(-0.003, 0.147);
+  } else if (pose < 0.7) {
+    // Mãos na cabeça.
+    elL = shL + vec2(-0.016, 0.022);
+    elR = shR + vec2(0.016, 0.022);
+    hL = vec2(-0.008, 0.162);
+    hR = vec2(0.008, 0.162);
+  } else {
+    // Parado, olhando, braços caídos.
+    elL = shL + vec2(-0.004, -0.032);
+    elR = shR + vec2(0.004, -0.032);
+    hL = elL + vec2(0.002, -0.03);
+    hR = elR + vec2(-0.002, -0.03);
+  }
+  d = min(d, seg2(p, shL, elL) - 0.0055);
+  d = min(d, seg2(p, elL, hL) - 0.0045);
+  d = min(d, seg2(p, shR, elR) - 0.0055);
+  d = min(d, seg2(p, elR, hR) - 0.0045);
+  return d;
 }
 
 // Duas esferas que se fundem (união suave): o raio de suavização cresce até virar uma só.
@@ -1391,7 +1480,7 @@ vec3 sceneCollision(vec2 uv, float k) {
 
   // Tranco no contato e tremor contínuo enquanto uma entra na outra.
   float shake = fireT;
-  float jolt = exp(-pow((k - 0.365) * 45.0, 2.0)) + 0.4 * exp(-pow((k - 0.5) * 30.0, 2.0));
+  float jolt = 1.4 * exp(-pow((k - 0.365) * 40.0, 2.0)) + 0.5 * exp(-pow((k - 0.5) * 30.0, 2.0)) + 0.3 * exp(-pow((k - 0.7) * 30.0, 2.0));
   uv += (vec2(noise(vec2(uTime * 23.0 + k * 400.0, 1.0)), noise(vec2(1.0, uTime * 19.0 + k * 300.0))) - 0.5) * (0.012 * shake + 0.07 * jolt);
   // Onda de choque curta saindo do contato.
   float shockT = smoothstep(0.36, 0.5, k);
@@ -1513,6 +1602,83 @@ vec3 sceneCollision(vec2 uv, float k) {
     }
   }
 
+  // ---- Enredo da chegada: pássaros, gente no terraço e a câmera furando as nuvens ----
+  // Bando de pássaros em V cruzando o céu; quando a câmera sobe, eles passam por ela.
+  float birdT = (1.0 - smoothstep(0.45, 0.8, rise)) * skyAmt;
+  if (birdT > 0.01) {
+    vec2 lead = vec2(1.15 - fract(k * 3.5 + uTime * 0.012) * 2.4, 0.2 - rise * 1.1);
+    float bird = 0.0;
+    for (int i = 0; i < 13; i++) {
+      float fi = float(i);
+      float side2 = fi < 6.5 ? -1.0 : 1.0;
+      float rank = abs(fi - 6.0);
+      vec2 c = lead + vec2(-rank * 0.045, side2 * rank * 0.022) + (vec2(hash2(vec2(fi, 31.0)), hash2(vec2(fi, 37.0))) - 0.5) * 0.02;
+      float sz = (0.015 + 0.005 * hash2(vec2(fi, 41.0))) * (1.0 + rise * 2.5);
+      vec2 q2 = (uv - c) / sz;
+      if (abs(q2.x) > 1.6 || abs(q2.y) > 1.6) continue;
+      float flap = sin(uTime * 9.0 + fi * 1.7) * 0.6;
+      float db = min(seg2(q2, vec2(0.0), vec2(-1.0, flap)), seg2(q2, vec2(0.0), vec2(1.0, flap)));
+      bird = max(bird, smoothstep(0.16, 0.06, db));
+    }
+    col = mix(col, vec3(0.012, 0.014, 0.022), bird * birdT);
+  }
+  // Gente num terraço em primeiro plano, recortada contra o céu aceso, com o contorno do
+  // lado da Terra pegando a luz azul dela. Uma fileira mais ao fundo, menor e na névoa,
+  // dá profundidade. Some quando a câmera sobe.
+  float crowdT = (1.0 - smoothstep(0.15, 0.45, rise)) * skyAmt;
+  if (crowdT > 0.01) {
+    float ledgeY = -0.4 - rise * 1.3;
+    if (uv.y < ledgeY + 0.36) {
+      vec2 lgt = normalize(vec2(0.6, 0.8));
+      // Fileira do fundo, num prédio vizinho mais baixo.
+      float backY = ledgeY + 0.07;
+      float silB = smoothstep(0.003, -0.001, uv.y - backY) * smoothstep(-0.9, -0.2, uv.x) * (1.0 - smoothstep(0.6, 0.95, uv.x));
+      for (int i = 0; i < 5; i++) {
+        float fi = float(i) + 10.0;
+        float x0 = -0.45 + float(i) * 0.24 + (hash2(vec2(fi, 3.0)) - 0.5) * 0.1;
+        float sc = 0.7 + 0.15 * hash2(vec2(fi, 7.0));
+        vec2 pp = (uv - vec2(x0, backY)) / sc;
+        if (abs(pp.x) > 0.06 || pp.y > 0.19) continue;
+        silB = max(silB, smoothstep(0.0025, -0.001, personSdf(pp, hash2(vec2(fi, 11.0)), uTime + fi) * sc));
+      }
+      col = mix(col, mix(vec3(0.02, 0.03, 0.06), col, 0.45), silB * crowdT);
+      // Fileira da frente.
+      float sil = smoothstep(0.003, -0.001, uv.y - ledgeY);
+      float rimA = 0.0;
+      for (int i = 0; i < 6; i++) {
+        float fi = float(i);
+        float x0 = -0.5 + fi * 0.27 + (hash2(vec2(fi, 3.0)) - 0.5) * 0.08;
+        float sc = 1.35 + 0.45 * hash2(vec2(fi, 7.0));
+        vec2 pp = (uv - vec2(x0, ledgeY)) / sc;
+        if (abs(pp.x) > 0.07 || pp.y > 0.2) continue;
+        pp.x += sin(uTime * 0.8 + fi) * 0.02 * pp.y;
+        float pose = hash2(vec2(fi, 11.0));
+        float dp = personSdf(pp, pose, uTime + fi) * sc;
+        float a = smoothstep(0.0018, -0.0012, dp);
+        // Contorno só do lado de onde vem a luz da Terra.
+        float dl = personSdf(pp + lgt * 0.004, pose, uTime + fi) * sc;
+        float rim = a * smoothstep(0.0, 0.003, dl);
+        sil = max(sil, a);
+        rimA = max(rimA, rim);
+      }
+      vec3 silCol = vec3(0.006, 0.008, 0.014) + vec3(0.35, 0.52, 1.0) * rimA * 0.75;
+      col = mix(col, silCol, sil * crowdT);
+    }
+  }
+  // A câmera atravessa uma camada de nuvens a caminho da estratosfera.
+  float passC = smoothstep(0.3, 0.48, rise) * (1.0 - smoothstep(0.6, 0.8, rise));
+  if (passC > 0.01) {
+    vec2 cq = uv * vec2(1.4, 2.6) + vec2(uTime * 0.02, -rise * 8.0);
+    float cd = noise(cq * 1.5) * 0.55 + noise(cq * 3.1 + 7.0) * 0.3 + noise(cq * 7.0 + 3.0) * 0.15;
+    float dens = smoothstep(0.32, 0.72, cd) * passC;
+    vec3 cc = mix(vec3(0.42, 0.5, 0.7), vec3(0.95, 0.96, 1.0), smoothstep(-0.4, 0.5, uv.y));
+    col = mix(col, cc * (0.55 + 0.45 * cd), dens * 0.9);
+    gCoc = max(gCoc, dens * 0.5);
+  }
+  // Estratosfera: logo acima das nuvens, uma faixa azul fina no horizonte da nossa Terra.
+  float strato = smoothstep(0.55, 0.7, rise) * (1.0 - smoothstep(0.85, 1.0, rise)) * (1.0 - swing);
+  col += vec3(0.25, 0.45, 1.0) * strato * exp(-abs(dot(rd, normalize(camMid - cA))) * 9.0) * 0.35;
+
   // ---- Cinturão de fogo na emenda: volume em forma de anel em volta do contato ----
   if (fireT > 0.01) {
     vec3 N = dirAB;
@@ -1586,6 +1752,28 @@ vec3 sceneCollision(vec2 uv, float k) {
           gCoc = max(gCoc, a * smoothstep(6.0, 2.0, z) * 0.7);
         }
       }
+    }
+  }
+
+  // ---- Anel de destroços em brasa abrindo no plano do choque (o disco de impacto) ----
+  float diskT = smoothstep(0.356, 0.372, k) * (1.0 - smoothstep(0.56, 0.7, k));
+  if (diskT > 0.01) {
+    float dn = dot(rd, dirAB);
+    float tp = abs(dn) > 1e-3 ? dot(seamC - ro, dirAB) / dn : -1.0;
+    if (tp > 0.0 && tp < tSolid) {
+      vec3 pp = ro + rd * tp - seamC;
+      float rr = length(pp);
+      float grow = smoothstep(0.356, 0.6, k);
+      float front = ringR + grow * 9.0;
+      float band = exp(-pow((rr - front) / (0.35 + front * 0.1), 2.0));
+      float inner = smoothstep(ringR * 0.9, front, rr) * (1.0 - smoothstep(front, front + 0.4, rr));
+      vec3 e1 = normalize(cross(dirAB, vec3(1.0, 0.0, 0.0)));
+      vec3 e2 = cross(dirAB, e1);
+      float ang = atan(dot(pp, e2), dot(pp, e1));
+      float grit = noise(vec2(ang * 9.0, rr * 2.5 - grow * 6.0)) * 0.6 + noise(vec2(ang * 31.0, rr * 7.0)) * 0.4;
+      float lumD = (band * 1.6 + inner * 0.35) * smoothstep(0.35, 0.75, grit) * diskT;
+      col += heatColor(0.55 + 0.45 * band * (1.0 - grow * 0.6)) * lumD * 1.5;
+      gCoc = max(gCoc, lumD * 0.2);
     }
   }
 
@@ -1671,6 +1859,9 @@ vec3 sceneCollision(vec2 uv, float k) {
     rdO.xz = spinB * rdO.xz;
     vec3 ligO = lig;
     ligO.xz = spinB * ligO.xz;
+    // Frente de formação: o mapa se forma a partir do Brasil, devagar e pesado.
+    float formK = smoothstep(0.63, 0.82, k);
+    gFront = mix(1.05, -1.15, formK * formK * (3.0 - 2.0 * formK));
     if (belicoHit(roO, rdO, vec3(0.0), Rb, hp)) {
       vec3 st = belicoShade(hp, rdO, Rb, 0.15 + (1.0 - cool) * 0.9, spinB);
       // Ainda quente: crosta escura com lava nas mesmas fendas que depois viram ouro.
@@ -1680,7 +1871,12 @@ vec3 sceneCollision(vec2 uv, float k) {
       float lavaM = max(smoothstep(0.04, 0.0, det.x), smoothstep(0.3, 0.6, cutH));
       float churn = fbm3(n0b * 3.0 + vec3(0.0, uTime * 0.25, 0.0));
       vec3 hotCol = mix(vec3(0.08, 0.035, 0.03) * (0.5 + max(dot(n0b, ligO), 0.0)), heatColor(0.65 + 0.35 * churn) * 1.5, lavaM);
-      st = mix(hotCol, st, cool);
+      float fd = dot(n0b, NBRAZIL);
+      float solid = smoothstep(gFront - 0.04, gFront + 0.22, fd);
+      st = mix(hotCol, st, solid * smoothstep(0.62, 0.66, k));
+      // Borda da frente: crosta nascendo em brasa, com pulsos pesados.
+      float edgeF = exp(-pow((fd - gFront - 0.08) * 14.0, 2.0)) * (1.0 - formK * 0.3);
+      st += heatColor(0.9 + 0.1 * sin(uTime * 5.0)) * edgeF * 1.6 * step(0.001, formK) * (1.0 - smoothstep(0.8, 0.84, k));
       float ndv = max(dot(n0b, -rdO), 0.0);
       st += heatColor(0.8) * pow(1.0 - ndv, 3.0) * (1.0 - cool) * 0.8;
       col = mix(col, st, form);
@@ -1917,6 +2113,8 @@ void main() {
   col += texture2D(uBloom, uv).rgb * uBloomAmt;
   vec2 cuv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
   col += vec3(0.9, 0.8, 1.0) * uFlash * exp(-length(cuv) * 1.5);
+  // Impacto: clarão branco e um rastro de luz horizontal, como lente de cinema.
+  col += vec3(1.0, 0.9, 0.75) * uImpact * (exp(-length(cuv) * 2.2) * 1.2 + exp(-abs(cuv.y) * 70.0) * exp(-abs(cuv.x) * 0.9) * 1.4);
   float vig = smoothstep(1.25, 0.35, length(d * vec2(uRes.x / uRes.y, 1.0)));
   col *= mix(0.45, 1.0, vig);
   col += (grain(gl_FragCoord.xy + fract(uTime * 7.0) * 91.0) - 0.5) * 0.05 * uFx;
@@ -2055,9 +2253,28 @@ export function createRenderer(gl, tier = 'medium') {
   const detailT = makeTarget(true)
   const bakeSize = tier === 'ultra' ? 2048 : tier === 'high' ? 1024 : 512
   let baked = false
+  // Mapa-múndi (continentes em R, Brasil em G, plataforma continental em B). Até a imagem
+  // chegar, fica um pixel de "tudo terra", e o bélico sai sem o mapa.
+  const landTex = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D, landTex)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 0, 255, 255]))
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  function setLand(src) {
+    gl.bindTexture(gl.TEXTURE_2D, landTex)
+    if (src && src.data) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, src.width, src.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, src.data)
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src)
+    baked = false
+  }
+
   function bake() {
     if (baked) return
     baked = true
+    gl.activeTexture(gl.TEXTURE6)
+    gl.bindTexture(gl.TEXTURE_2D, landTex)
+    gl.activeTexture(gl.TEXTURE0)
     for (const [target, mode, w, h] of [
       [belicoT, 1, bakeSize * 2, bakeSize],
       [terrainT, 2, bakeSize, bakeSize],
@@ -2072,6 +2289,7 @@ export function createRenderer(gl, tier = 'medium') {
       gl.viewport(0, 0, w, h)
       gl.uniform2f(prog.u.uRes, w, h)
       gl.uniform1f(prog.u.uTime, 0)
+      if (prog.u.uLand) gl.uniform1i(prog.u.uLand, 6)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       gl.deleteProgram(prog.prog)
     }
@@ -2130,7 +2348,10 @@ export function createRenderer(gl, tier = 'medium') {
     gl.bindTexture(gl.TEXTURE_2D, terrainT.tex)
     gl.activeTexture(gl.TEXTURE4)
     gl.bindTexture(gl.TEXTURE_2D, detailT.tex)
+    gl.activeTexture(gl.TEXTURE6)
+    gl.bindTexture(gl.TEXTURE_2D, landTex)
     gl.activeTexture(gl.TEXTURE0)
+    if (u.uLand) gl.uniform1i(u.uLand, 6)
     if (u.uBelicoTex) gl.uniform1i(u.uBelicoTex, 2)
     if (u.uTerrainTex) gl.uniform1i(u.uTerrainTex, 3)
     if (u.uBelicoDetail) gl.uniform1i(u.uBelicoDetail, 4)
@@ -2238,7 +2459,7 @@ export function createRenderer(gl, tier = 'medium') {
     }
   }
 
-  return { config, resize, draw, bake, warm, finishCompile, info }
+  return { config, resize, draw, bake, warm, finishCompile, info, setLand }
 }
 
 export function createJourney(canvas, { tier = 'medium', animate = true, onFallback } = {}) {
@@ -2266,6 +2487,15 @@ export function createJourney(canvas, { tier = 'medium', animate = true, onFallb
 
   const renderer = createRenderer(gl, tier)
   const config = renderer.config
+  // O mapa-múndi do mundo bélico chega como imagem; quando chega, refaz o pré-cálculo.
+  if (typeof Image !== 'undefined') {
+    const mapImg = new Image()
+    mapImg.onload = () => {
+      renderer.setLand(mapImg)
+      renderer.bake()
+    }
+    mapImg.src = '/mapa-mundi.png'
+  }
   // No celular parte de ~0,64 do pixel da página (em pixels físicos) e pode subir até ~0,9.
   if (touch) config.maxScale = Math.max(config.maxScale ?? config.scale, 0.45)
   let scale = touch ? Math.min(config.scale, 0.32) : config.scale
